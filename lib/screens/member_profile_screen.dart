@@ -18,7 +18,9 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   String? error;
   List<Map<String, dynamic>> transactions = [];
   List<Map<String, dynamic>> investments = [];
-  double deposits = 0, dues = 0, income = 0, expenses = 0;
+  double deposits = 0, dues = 0, income = 0, expenses = 0, memberInvestment = 0;
+  List<Map<String, dynamic>> memberContracts = [];
+  List<Map<String, dynamic>> memberProjects = [];
   bool _uploadingPhoto = false;
   bool _canEditPhoto = false;
   bool _canEditSocial = false;
@@ -93,9 +95,14 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   Future<void> _load() async {
     if (mounted) setState(() { loading = true; error = null; });
     try {
-      final results = await Future.wait([ApiService.getTransactions(), ApiService.getInvestments()]);
+      final results = await Future.wait([
+        ApiService.getTransactions(),
+        ApiService.getInvestments(),
+        ApiService.getInstallmentData().catchError((_) => null),
+      ]);
       final txRaw = results[0];
       final invRaw = results[1];
+      final installmentRaw = results[2];
       if (txRaw is Map && txRaw['error'] != null) throw Exception(txRaw['error']);
       final allTx = txRaw is List ? txRaw : <dynamic>[];
       final cleanPhone = memberPhone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
@@ -112,14 +119,38 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         final status = (tx['Status'] ?? 'Paid').toString();
         if (status == 'Paid') {
           if (type == 'জমা') d += amount;
-          if (type == 'আয়' || type == 'আয়') inc += amount;
+          if (type == 'আয়' || type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') inc += amount;
           if (type == 'খরচ' || type == 'ব্যয়' || type == 'ব্যয়') exp += amount;
         }
         if ((type == 'বকেয়া' || type == 'বকেয়া') && status != 'Paid') due += amount;
       }
       final inv = invRaw is List ? invRaw.where((e) => e is Map).map((e) => Map<String,dynamic>.from(e as Map)).toList() : <Map<String,dynamic>>[];
+      String normalizePhone(String value) => value.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+      final contractRows = installmentRaw is Map && installmentRaw['contracts'] is List
+          ? (installmentRaw['contracts'] as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).where((c) {
+              final phone = normalizePhone('${c['MemberPhone'] ?? c['memberPhone'] ?? ''}');
+              final name = '${c['MemberName'] ?? c['memberName'] ?? ''}'.trim().toLowerCase();
+              return (normalizePhone(memberPhone).isNotEmpty && phone == normalizePhone(memberPhone)) || (name.isNotEmpty && name == memberName.toLowerCase());
+            }).toList()
+          : <Map<String,dynamic>>[];
+      final projectRows = inv.where((v) {
+        final phone = normalizePhone('${v['MemberPhone'] ?? v['Phone'] ?? ''}');
+        final name = '${v['MemberName'] ?? ''}'.trim().toLowerCase();
+        return (normalizePhone(memberPhone).isNotEmpty && phone == normalizePhone(memberPhone)) || (name.isNotEmpty && name == memberName.toLowerCase());
+      }).toList();
+      double invested = 0;
+      for (final c in contractRows) { invested += _amount(c['CostPrice'] ?? c['costPrice']); }
+      for (final v in projectRows) { invested += _amount(v['InvestAmount']); }
       if (!mounted) return;
-      setState(() { transactions = filtered.reversed.toList(); investments = inv; deposits = d; dues = due; income = inc; expenses = exp; loading = false; });
+      setState(() {
+        transactions = filtered.reversed.toList();
+        investments = projectRows;
+        memberContracts = contractRows;
+        memberProjects = projectRows;
+        deposits = d; dues = due; income = inc; expenses = exp;
+        memberInvestment = invested;
+        loading = false;
+      });
     } catch (e) { if (mounted) setState(() { error = e.toString().replaceFirst('Exception: ', ''); loading = false; }); }
   }
 
@@ -134,14 +165,21 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [const Expanded(child: Text('সামাজিক যোগাযোগ', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF142F52), fontSize: 16))), if (_canEditSocial) IconButton(tooltip: 'লিংক সম্পাদনা', onPressed: _editSocialLinks, icon: const Icon(Icons.edit, color: Color(0xFF142F52)))]), Wrap(spacing: 9, runSpacing: 8, children: [if (_whatsappLink.isNotEmpty) OutlinedButton.icon(onPressed: () => _openSocial(_whatsappLink, whatsapp: true), icon: const Icon(Icons.chat, color: Color(0xFF25D366)), label: const Text('WhatsApp')), if (_messengerLink.isNotEmpty) OutlinedButton.icon(onPressed: () => _openSocial(_messengerLink, whatsapp: false), icon: const Icon(Icons.facebook, color: Color(0xFF1877F2)), label: const Text('Messenger')), if (_whatsappLink.isEmpty && _messengerLink.isEmpty) const Text('এখনো যোগাযোগের লিংক যোগ করা হয়নি', style: TextStyle(color: Colors.black54, fontSize: 12)), if (_canEditSocial && _whatsappLink.isEmpty && _messengerLink.isEmpty) TextButton.icon(onPressed: _editSocialLinks, icon: const Icon(Icons.add), label: const Text('লিংক যোগ করুন'))])])),
         const SizedBox(height: 14),
         GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.75, children: [
-          _stat('মোট জমা', deposits, Colors.green, Icons.south_west), if (dues > 0) _stat('বকেয়া', dues, Colors.red, Icons.pending_actions), _stat('আয়', income, Colors.blue, Icons.trending_up), _stat('ব্যয়', expenses, Colors.deepOrange, Icons.trending_down),
+          _stat('মোট জমা', deposits, Colors.green, Icons.south_west),
+          _stat('মোট বিনিয়োগ', memberInvestment, const Color(0xFF6841C6), Icons.account_balance_wallet_rounded),
+          _stat('মোট লাভ / আয়', income, Colors.blue, Icons.trending_up),
+          _stat('বকেয়া', dues, Colors.red, Icons.pending_actions),
+          _stat('মোট ব্যয়', expenses, Colors.deepOrange, Icons.trending_down),
         ]),
         const SizedBox(height: 16), _sectionTitle('সদস্যের তথ্য'), _info('ফোন', memberPhone), _info('ইমেইল', (widget.member['Email'] ?? '—').toString()), _info('পদবি', role), _info('অ্যাকাউন্টের ধরন', (widget.member['Role'] ?? 'Member').toString()),
         const SizedBox(height: 16), _sectionTitle('সাম্প্রতিক লেনদেন (${transactions.length})'),
         if (transactions.isEmpty) const _Empty(text: 'এই সদস্যের নামে কোনো লেনদেন পাওয়া যায়নি') else ...transactions.take(50).map(_transaction),
-        const SizedBox(height: 16), _sectionTitle('বিনিয়োগ প্রকল্প (${investments.length})'),
-        if (investments.isEmpty) const _Empty(text: 'বিনিয়োগের তথ্য পাওয়া যায়নি') else ...investments.take(30).map((v) => Card(child: ListTile(leading: const Icon(Icons.business_center, color: Color(0xFF142F52)), title: Text((v['ProjectName'] ?? v['projectName'] ?? 'প্রকল্প').toString()), subtitle: Text('অবস্থা: ${(v['Status'] ?? '—')}'), trailing: Text('৳ ${_amount(v['InvestAmount']).toStringAsFixed(0)}')))),
-        const SizedBox(height: 10), const Text('নোট: লেনদেনের সদস্য-ফোন API-তে না থাকলে নামের মিলের ভিত্তিতে তথ্য দেখানো হয়। প্রকল্পের তথ্য বর্তমানে সমিতির সামগ্রিক বিনিয়োগ তালিকা থেকে আসে।', style: TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 16), _sectionTitle('সদস্যের বিনিয়োগ (${memberContracts.length + memberProjects.length})'),
+        if (memberContracts.isEmpty && memberProjects.isEmpty) const _Empty(text: 'এই সদস্যের নামে কোনো বিনিয়োগ / কিস্তির চুক্তি পাওয়া যায়নি') else ...[
+          ...memberContracts.take(30).map((v) => Card(child: ListTile(leading: const CircleAvatar(backgroundColor: Color(0xFFEDE7F6), child: Icon(Icons.shopping_bag_rounded, color: Color(0xFF6841C6))), title: Text((v['ProductName'] ?? v['productName'] ?? 'কিস্তির পণ্য').toString()), subtitle: Text('কিস্তি • অবস্থা: ${(v['Status'] ?? v['status'] ?? '—')}'), trailing: Text('৳ ${_amount(v['CostPrice'] ?? v['costPrice']).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800))))),
+          ...memberProjects.take(30).map((v) => Card(child: ListTile(leading: const Icon(Icons.business_center, color: Color(0xFF142F52)), title: Text((v['ProjectName'] ?? v['projectName'] ?? 'প্রকল্প').toString()), subtitle: Text('অবস্থা: ${(v['Status'] ?? '—')}'), trailing: Text('৳ ${_amount(v['InvestAmount']).toStringAsFixed(0)}')))),
+        ],
+        const SizedBox(height: 10), const Text('লাভ / আয়: সদস্যের নামে রেকর্ড করা পরিশোধিত “আয়” লেনদেনের যোগফল। বিনিয়োগে শুধু সদস্যের সাথে যুক্ত প্রকল্প ও কিস্তির চুক্তি দেখানো হয়।', style: TextStyle(fontSize: 12, color: Colors.grey)),
       ])));
   }
   Widget _errorView() => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off, size: 44, color: Colors.red), const SizedBox(height: 12), Text(error!, textAlign: TextAlign.center), const SizedBox(height: 12), ElevatedButton(onPressed: _load, child: const Text('আবার চেষ্টা করুন'))])));
