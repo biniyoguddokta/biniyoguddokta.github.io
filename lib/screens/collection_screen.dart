@@ -75,15 +75,26 @@ class _CollectionScreenState extends State<CollectionScreen> {
         type == 'জমা' && (status == 'paid' || status == 'পরিশোধিত');
   }).toList().reversed.toList();
 
-  List<dynamic> _depositsOn(DateTime date) => _monthDeposits.where((tx) =>
-      (tx['Date'] ?? '').toString().split(' ').first == _dateKey(date)).toList();
-
   bool _hasPaid(String memberName) => _monthDeposits.any((tx) =>
       (tx['MemberName'] ?? '').toString().trim().toLowerCase() ==
       memberName.trim().toLowerCase());
 
   double get _monthTotal =>
       _monthDeposits.fold<double>(0, (sum, tx) => sum + _number(tx['Amount']));
+
+  List<dynamic> get _selectedDateDeposits => _monthDeposits.where((tx) {
+    final raw = (tx['Date'] ?? '').toString().split(' ').first;
+    return raw == _dateKey(_selectedDate);
+  }).toList();
+
+  bool _hasDepositOn(DateTime date) => _monthDeposits.any((tx) {
+    final raw = (tx['Date'] ?? '').toString().split(' ').first;
+    return raw == _dateKey(date);
+  });
+
+  List<String> get _paidMemberNames => _monthDeposits
+      .map((tx) => (tx['MemberName'] ?? '').toString().trim())
+      .where((name) => name.isNotEmpty).toSet().toList();
 
   Future<void> _chooseMonth() async {
     final picked = await showDatePicker(
@@ -206,19 +217,23 @@ class _CollectionScreenState extends State<CollectionScreen> {
       final date = DateTime(_month.year, _month.month, day);
       final selected = _dateKey(date) == _dateKey(_selectedDate);
       final isToday = _dateKey(date) == _dateKey(DateTime.now());
+      final hasDeposit = _hasDepositOn(date);
       cells.add(InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => _selectedDate = date),
-        child: Container(
+        borderRadius: BorderRadius.circular(13),
+        onTap: () => setState(() { _selectedDate = date; _selectedMember = null; _amount.clear(); }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
           margin: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: selected ? _purple : (isToday ? _purple.withOpacity(.09) : Colors.transparent),
-            borderRadius: BorderRadius.circular(12),
-            border: isToday && !selected ? Border.all(color: _purple.withOpacity(.5)) : null,
+            gradient: selected ? const LinearGradient(colors: [Color(0xFF762BE2), Color(0xFF4B35C9)], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+            color: selected ? null : (hasDeposit ? const Color(0xFFE9F8F0) : (isToday ? _purple.withOpacity(.08) : Colors.transparent)),
+            borderRadius: BorderRadius.circular(13),
+            border: isToday && !selected ? Border.all(color: _purple.withOpacity(.45)) : (hasDeposit && !selected ? Border.all(color: _green.withOpacity(.18)) : null),
+            boxShadow: selected ? [BoxShadow(color: _purple.withOpacity(.22), blurRadius: 8, offset: const Offset(0, 3))] : null,
           ),
           child: Stack(alignment: Alignment.center, children: [
-            Center(child: Text('$day', style: TextStyle(fontWeight: selected || isToday ? FontWeight.w800 : FontWeight.w500, color: selected ? Colors.white : const Color(0xFF263247)))),
-            if (_depositsOn(date).isNotEmpty) Positioned(bottom: 5, child: Container(width: 5, height: 5, decoration: BoxDecoration(color: selected ? Colors.white : _green, shape: BoxShape.circle))),
+            Padding(padding: const EdgeInsets.only(bottom: 5), child: Text('$day', style: TextStyle(fontWeight: selected || isToday || hasDeposit ? FontWeight.w800 : FontWeight.w500, color: selected ? Colors.white : (hasDeposit ? _green : const Color(0xFF263247))))),
+            if (hasDeposit) Positioned(bottom: 5, child: Container(width: 5, height: 5, decoration: BoxDecoration(color: selected ? const Color(0xFFFFD36A) : _green, shape: BoxShape.circle))),
           ]),
         ),
       ));
@@ -236,10 +251,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
           IconButton(onPressed: () => _moveMonth(1), icon: const Icon(Icons.chevron_right_rounded)),
         ]),
         GridView.count(crossAxisCount: 7, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), children: cells),
-        Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Text('নির্বাচিত তারিখ: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-          Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 6, height: 6, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle)), const SizedBox(width: 5), const Text('জমা সম্পন্ন', style: TextStyle(fontSize: 11, color: Colors.black54))]),
-        ])),
+        const SizedBox(height: 8),
+        Row(children: [Container(width: 7, height: 7, decoration: const BoxDecoration(color: _green, shape: BoxShape.circle)), const SizedBox(width: 6), const Text('জমা হয়েছে', style: TextStyle(fontSize: 11, color: Colors.black54)), const SizedBox(width: 16), Container(width: 9, height: 9, decoration: BoxDecoration(border: Border.all(color: _purple), borderRadius: BorderRadius.circular(3))), const SizedBox(width: 6), const Text('আজকের তারিখ', style: TextStyle(fontSize: 11, color: Colors.black54)), const Spacer(), Text('${_paidMemberNames.length}/${_members.length} সদস্য', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _green))]),
+        const SizedBox(height: 8),
+        Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9), decoration: BoxDecoration(color: const Color(0xFFF5F1FF), borderRadius: BorderRadius.circular(11)), child: Text('নির্বাচিত তারিখ: ${DateFormat('dd/MM/yyyy').format(_selectedDate)}  •  ${_selectedDateDeposits.length} জন জমা দিয়েছেন', style: const TextStyle(fontSize: 12, color: Color(0xFF4B35C9), fontWeight: FontWeight.w700))),
       ]),
     );
   }
@@ -286,16 +301,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     const SizedBox(height: 16),
                     _calendar(),
                     const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE8E2F4))),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [const Expanded(child: Text('নির্বাচিত দিনের জমাদাতা', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF263247)))), Text('${_depositsOn(_selectedDate).length} জন', style: const TextStyle(color: _green, fontWeight: FontWeight.w800))]),
-                        const SizedBox(height: 8),
-                        if (_depositsOn(_selectedDate).isEmpty) const Text('এই দিনে কোনো জমা রেকর্ড নেই', style: TextStyle(color: Colors.black45, fontSize: 12))
-                        else Wrap(spacing: 7, runSpacing: 7, children: _depositsOn(_selectedDate).map((tx) => Chip(avatar: const Icon(Icons.check_circle, color: _green, size: 16), label: Text((tx['MemberName'] ?? 'সদস্য').toString()), backgroundColor: const Color(0xFFEAF8F0), side: BorderSide.none, visualDensity: VisualDensity.compact)).toList()),
-                      ]),
-                    ),
+                    Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: _green.withOpacity(.13))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [const Icon(Icons.verified_rounded, color: _green, size: 19), const SizedBox(width: 7), const Expanded(child: Text('নির্বাচিত দিনের জমাদানকারী সদস্য', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF263247)))), Text('${_selectedDateDeposits.length} জন', style: const TextStyle(color: _green, fontWeight: FontWeight.w900))]),
+                      const SizedBox(height: 9),
+                      if (_selectedDateDeposits.isEmpty) const Text('এই তারিখে কোনো সদস্য জমা দেননি', style: TextStyle(color: Colors.black54, fontSize: 12)) else Wrap(spacing: 7, runSpacing: 7, children: _selectedDateDeposits.map((tx) => Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: const Color(0xFFE9F8F0), borderRadius: BorderRadius.circular(20)), child: Text((tx['MemberName'] ?? 'সদস্য').toString(), style: const TextStyle(color: _green, fontWeight: FontWeight.w700, fontSize: 12)))).toList()),
+                    ])),
                     const SizedBox(height: 18),
                     const Text('সদস্যের জমা গ্রহণ', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF263247))),
                     const SizedBox(height: 10),
