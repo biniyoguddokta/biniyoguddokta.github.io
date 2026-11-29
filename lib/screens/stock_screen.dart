@@ -5,7 +5,8 @@ import '../controllers/stock_controller.dart';
 import '../models/stock_model.dart';
 
 class StockScreen extends StatefulWidget {
-  const StockScreen({super.key});
+  final String userRole;
+  const StockScreen({super.key, this.userRole = 'Member'});
 
   @override
   State<StockScreen> createState() => _StockScreenState();
@@ -15,6 +16,9 @@ class _StockScreenState extends State<StockScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   final StockController _controller = StockController();
+
+  // সাধারণ সদস্যরা সব তথ্য দেখতে পারবেন, কিন্তু যোগ/সম্পাদনা/ডিলেট শুধু Admin করতে পারবেন।
+  bool get _isAdmin => widget.userRole == 'Admin';
 
   static const Color _navy = Color(0xFF142B4A);
   static const Color _blue = Color(0xFF2563EB);
@@ -209,13 +213,15 @@ class _StockScreenState extends State<StockScreen>
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: _blue,
-        foregroundColor: Colors.white,
-        onPressed: _quickAdd,
-        icon: const Icon(Icons.add),
-        label: const Text('নতুন এন্ট্রি'),
-      ),
+      floatingActionButton: _isAdmin
+          ? FloatingActionButton.extended(
+              backgroundColor: _blue,
+              foregroundColor: Colors.white,
+              onPressed: _quickAdd,
+              icon: const Icon(Icons.add),
+              label: const Text('নতুন এন্ট্রি'),
+            )
+          : null,
     );
   }
 
@@ -285,6 +291,7 @@ class _StockScreenState extends State<StockScreen>
                   Icons.warehouse_outlined, _green),
             ],
           ),
+          if (_isAdmin) ...[
           const SizedBox(height: 18),
           _sectionTitle('দ্রুত কাজ'),
           Wrap(
@@ -304,6 +311,7 @@ class _StockScreenState extends State<StockScreen>
                   _showStockCount),
             ],
           ),
+          ],
           const SizedBox(height: 18),
           _sectionTitle('সাম্প্রতিক স্টক'),
           if (_items.isEmpty)
@@ -433,11 +441,12 @@ class _StockScreenState extends State<StockScreen>
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const Spacer(),
-            TextButton.icon(
-              onPressed: _showItemForm,
-              icon: const Icon(Icons.add),
-              label: const Text('পণ্য যোগ'),
-            ),
+            if (_isAdmin)
+              TextButton.icon(
+                onPressed: _showItemForm,
+                icon: const Icon(Icons.add),
+                label: const Text('পণ্য যোগ'),
+              ),
           ],
         ),
         if (items.isEmpty)
@@ -535,20 +544,21 @@ class _StockScreenState extends State<StockScreen>
                     low ? 'কম স্টক' : 'সক্রিয়',
                     low ? _orange : _green,
                   ),
-                  PopupMenuButton<String>(
-                    onSelected: (value) {
-                      if (value == 'edit') _showItemForm(item: item);
-                      if (value == 'archive') _archiveItem(item);
-                      if (value == 'move') _showTransferForm(item: item);
-                      if (value == 'reserve') _showReservationForm(item);
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')),
-                      PopupMenuItem(value: 'move', child: Text('লোকেশন বদল')),
-                      PopupMenuItem(value: 'reserve', child: Text('স্টক সংরক্ষণ')),
-                      PopupMenuItem(value: 'archive', child: Text('ডিলেট / আর্কাইভ')), 
-                    ],
-                  ),
+                  if (_isAdmin)
+                    PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'edit') _showItemForm(item: item);
+                        if (value == 'archive') _archiveItem(item);
+                        if (value == 'move') _showTransferForm(item: item);
+                        if (value == 'reserve') _showReservationForm(item);
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')),
+                        PopupMenuItem(value: 'move', child: Text('লোকেশন বদল')),
+                        PopupMenuItem(value: 'reserve', child: Text('স্টক সংরক্ষণ')),
+                        PopupMenuItem(value: 'archive', child: Text('ডিলেট / আর্কাইভ')), 
+                      ],
+                    ),
                 ],
               ),
             ],
@@ -611,6 +621,7 @@ class _StockScreenState extends State<StockScreen>
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
       children: [
         _sectionTitle('ক্রয় ব্যবস্থাপনা'),
+        if (_isAdmin)
         _primaryButton(
           'নতুন ক্রয় এন্ট্রি',
           Icons.add_shopping_cart,
@@ -641,6 +652,7 @@ class _StockScreenState extends State<StockScreen>
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
       children: [
         _sectionTitle('বিক্রয় ব্যবস্থাপনা'),
+        if (_isAdmin)
         _primaryButton(
           'নতুন বিক্রয় এন্ট্রি',
           Icons.point_of_sale,
@@ -670,6 +682,7 @@ class _StockScreenState extends State<StockScreen>
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
       children: [
         _sectionTitle('ব্যবসার অতিরিক্ত খরচ'),
+        if (_isAdmin)
         _primaryButton(
           'খরচ যোগ করুন',
           Icons.add_card,
@@ -933,6 +946,7 @@ class _StockScreenState extends State<StockScreen>
           ),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             Text('৳${_money(transaction.totalAmount)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (_isAdmin)
             PopupMenuButton<String>(
               tooltip: 'বিকল্প',
               onSelected: (value) { if (value == 'archive') _archiveStockRecord('transactions', transaction.id, 'লেনদেন ডিলেট/আর্কাইভ'); },
@@ -1328,6 +1342,7 @@ class _StockScreenState extends State<StockScreen>
               _summaryRow('Warranty', item.warrantyDetails),
               _summaryRow('Description', item.description),
               const SizedBox(height: 10),
+              if (_isAdmin)
               _primaryButton('সম্পাদনা', Icons.edit, () {
                 Navigator.pop(ctx);
                 _showItemForm(item: item);
