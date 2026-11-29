@@ -713,7 +713,7 @@ class HomeContentState extends State<HomeContent> {
                   ) ??
                   0;
               final status = (investment['Status'] ?? 'অজানা').toString();
-              final active = status == 'সক্রিয়';
+              final active = status == 'সক্রিয়' || status == 'চলমান';
 
               return Container(
                 width: double.infinity,
@@ -1798,7 +1798,7 @@ class HomeContentState extends State<HomeContent> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => const StockScreen(),
+                          builder: (context) => StockScreen(userRole: userRole),
                         ),
                       );
                     },
