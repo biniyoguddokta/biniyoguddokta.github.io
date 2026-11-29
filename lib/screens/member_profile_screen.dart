@@ -1,129 +1,211 @@
-from pathlib import Path
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/api_service.dart';
 
-path = Path("lib/screens/member_profile_screen.dart")
-if not path.exists():
-    raise SystemExit("ERROR: lib/screens/member_profile_screen.dart পাওয়া যায়নি। প্রজেক্টের root folder থেকে চালান।")
+class MemberProfileScreen extends StatefulWidget {
+  final Map<String, dynamic> member;
+  const MemberProfileScreen({super.key, required this.member});
+  @override
+  State<MemberProfileScreen> createState() => _MemberProfileScreenState();
+}
 
-source = path.read_text(encoding="utf-8")
+class _MemberProfileScreenState extends State<MemberProfileScreen> {
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> transactions = [];
+  List<Map<String, dynamic>> investments = [];
+  double deposits = 0, dues = 0, income = 0, expenses = 0, memberInvestment = 0;
+  double societyInvestment = 0, societyProfit = 0, memberProfitShare = 0;
+  int societyMemberCount = 0;
+  List<Map<String, dynamic>> memberContracts = [];
+  List<Map<String, dynamic>> memberProjects = [];
+  bool _uploadingPhoto = false;
+  bool _canEditPhoto = false;
+  bool _canEditSocial = false;
+  String _whatsappLink = '';
+  String _messengerLink = '';
+  String get _photoUrl => (widget.member['ProfilePicUrl'] ?? '').toString();
+  String get memberName => (widget.member['Name'] ?? '').toString().trim();
+  String get memberPhone => (widget.member['Phone'] ?? '').toString().trim();
+  double _amount(dynamic v) => double.tryParse((v ?? '0').toString().replaceAll(',', '')) ?? 0;
 
-def replace_once(old, new, label):
-    global source
-    count = source.count(old)
-    if count != 1:
-        raise SystemExit(f"STOP: '{label}' অংশটি ঠিক একবার পাওয়া যায়নি (পাওয়া গেছে {count} বার)। কোনো পরিবর্তন লেখা হয়নি।")
-    source = source.replace(old, new, 1)
+  @override
+  void initState() { super.initState(); _loadPhotoPermission(); _loadSocialLinks(); _load(); }
 
-replace_once(
-"  double deposits = 0, dues = 0, income = 0, expenses = 0, memberInvestment = 0;\n",
-"  double deposits = 0, dues = 0, income = 0, expenses = 0, memberInvestment = 0;\n"
-"  double totalCommunityInvestment = 0, memberProfitShare = 0;\n"
-"  int totalMemberCount = 0;\n",
-"summary state fields"
-)
+  String get _socialKey => memberPhone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
 
-replace_once(
-"        ApiService.getInstallmentData().catchError((_) => null),\n      ]);",
-"        ApiService.getInstallmentData().catchError((_) => null),\n"
-"        ApiService.getAllMembers(),\n"
-"      ]);",
-"load members API"
-)
+  Future<void> _loadSocialLinks() async {
+    final prefs = await SharedPreferences.getInstance();
+    final currentPhone = (prefs.getString('userPhone') ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+    final isAdmin = (prefs.getString('userRole') ?? '').toLowerCase() == 'admin';
+    if (!mounted) return;
+    setState(() { _canEditSocial = isAdmin || (currentPhone.isNotEmpty && currentPhone == _socialKey); _whatsappLink = prefs.getString('social_whatsapp_$_socialKey') ?? ''; _messengerLink = prefs.getString('social_messenger_$_socialKey') ?? ''; });
+  }
 
-replace_once(
-"      final installmentRaw = results[2];\n",
-"      final installmentRaw = results[2];\n"
-"      final membersRaw = results[3];\n",
-"members response"
-)
+  Future<void> _editSocialLinks() async {
+    final wa = TextEditingController(text: _whatsappLink);
+    final ms = TextEditingController(text: _messengerLink);
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('যোগাযোগের লিংক'), content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: wa, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'WhatsApp নম্বর / লিংক', hintText: '8801XXXXXXXXX বা https://wa.me/...')), const SizedBox(height: 10), TextField(controller: ms, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Facebook Messenger লিংক / ID', hintText: 'https://m.me/username'))])), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('সংরক্ষণ'))]));
+    if (ok == true) { final prefs = await SharedPreferences.getInstance(); await prefs.setString('social_whatsapp_$_socialKey', wa.text.trim()); await prefs.setString('social_messenger_$_socialKey', ms.text.trim()); if (mounted) setState(() { _whatsappLink = wa.text.trim(); _messengerLink = ms.text.trim(); }); }
+    wa.dispose(); ms.dispose();
+  }
 
-old_contract = """      final contractRows = installmentRaw is Map && installmentRaw['contracts'] is List
+  Future<void> _openSocial(String raw, {required bool whatsapp}) async {
+    var value = raw.trim();
+    if (value.isEmpty) return;
+    if (whatsapp && !value.startsWith('http')) { var digits = value.replaceAll(RegExp(r'\D'), ''); if (digits.startsWith('0')) digits = '88$digits'; value = 'https://wa.me/$digits'; }
+    if (!whatsapp && !value.startsWith('http')) value = 'https://m.me/${value.replaceAll('@', '')}';
+    final uri = Uri.tryParse(value);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('লিংকটি খোলা যায়নি'))); }
+  }
+
+  Future<void> _loadPhotoPermission() async {
+    final prefs = await SharedPreferences.getInstance();
+    final currentPhone = (prefs.getString('userPhone') ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+    final targetPhone = memberPhone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+    final isAdmin = (prefs.getString('userRole') ?? '').toLowerCase() == 'admin';
+    if (mounted) setState(() => _canEditPhoto = isAdmin || (currentPhone.isNotEmpty && currentPhone == targetPhone));
+  }
+
+  Future<void> _changeMemberPhoto() async {
+    final image = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 82, maxWidth: 1000, maxHeight: 1000);
+    if (image == null) return;
+    setState(() => _uploadingPhoto = true);
+    try {
+      final bytes = await image.readAsBytes();
+      final data = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      final result = await ApiService.updateProfilePic(phone: memberPhone, base64: data);
+      final message = (result['message'] ?? '').toString();
+      if (result['status'] == 'success' || message == 'Updated' || message.contains('302')) {
+        final members = await ApiService.getAllMembers();
+        if (members is List) {
+          String clean(String v) => v.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+          final match = members.whereType<Map>().firstWhere((m) => clean('${m['Phone'] ?? ''}') == clean(memberPhone), orElse: () => <String,dynamic>{});
+          final url = (match['ProfilePicUrl'] ?? '').toString();
+          if (url.isNotEmpty) widget.member['ProfilePicUrl'] = '$url?t=${DateTime.now().millisecondsSinceEpoch}';
+        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সদস্যের প্রোফাইল ছবি আপডেট হয়েছে')));
+      } else { throw Exception(message.isEmpty ? 'সার্ভার ছবি গ্রহণ করেনি' : message); }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ছবি আপলোড হয়নি: $e'))); }
+    finally { if (mounted) setState(() => _uploadingPhoto = false); }
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() { loading = true; error = null; });
+    try {
+      final results = await Future.wait([
+        ApiService.getTransactions(),
+        ApiService.getInvestments(),
+        ApiService.getInstallmentData().catchError((_) => null),
+        ApiService.getAllMembers(),
+      ]);
+      final txRaw = results[0];
+      final invRaw = results[1];
+      final installmentRaw = results[2];
+      final membersRaw = results[3];
+      if (txRaw is Map && txRaw['error'] != null) throw Exception(txRaw['error']);
+      final allTx = txRaw is List ? txRaw : <dynamic>[];
+      final cleanPhone = memberPhone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+      final filtered = allTx.where((e) {
+        if (e is! Map) return false;
+        final name = (e['MemberName'] ?? '').toString().trim().toLowerCase();
+        final phone = (e['Phone'] ?? e['MemberPhone'] ?? '').toString().replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+        return name == memberName.toLowerCase() || (cleanPhone.isNotEmpty && phone == cleanPhone);
+      }).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      double d = 0, due = 0, inc = 0, exp = 0, allProfit = 0;
+      for (final tx in filtered) {
+        final amount = _amount(tx['Amount']);
+        final type = (tx['Type'] ?? '').toString();
+        final status = (tx['Status'] ?? 'Paid').toString().trim().toLowerCase();
+        final isPaid = status == 'paid' || status == 'পরিশোধিত';
+        if (isPaid) {
+          if (type == 'জমা') d += amount;
+          if (type == 'আয়' || type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') { inc += amount; allProfit += amount; }
+          if (type == 'খরচ' || type == 'ব্যয়' || type == 'ব্যয়') exp += amount;
+        }
+        if ((type == 'বকেয়া' || type == 'বকেয়া') && !isPaid) due += amount;
+      }
+      final inv = invRaw is List ? invRaw.where((e) => e is Map).map((e) => Map<String,dynamic>.from(e as Map)).toList() : <Map<String,dynamic>>[];
+      String normalizePhone(String value) => value.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+      final contractRows = installmentRaw is Map && installmentRaw['contracts'] is List
           ? (installmentRaw['contracts'] as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).where((c) {
               final phone = normalizePhone('${c['MemberPhone'] ?? c['memberPhone'] ?? ''}');
               final name = '${c['MemberName'] ?? c['memberName'] ?? ''}'.trim().toLowerCase();
               return (normalizePhone(memberPhone).isNotEmpty && phone == normalizePhone(memberPhone)) || (name.isNotEmpty && name == memberName.toLowerCase());
             }).toList()
           : <Map<String,dynamic>>[];
-"""
-new_contract = """      final allContracts = installmentRaw is Map && installmentRaw['contracts'] is List
-          ? (installmentRaw['contracts'] as List).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList()
-          : <Map<String,dynamic>>[];
-      final contractRows = allContracts.where((c) {
-        final phone = normalizePhone('${c['MemberPhone'] ?? c['memberPhone'] ?? ''}');
-        final name = '${c['MemberName'] ?? c['memberName'] ?? ''}'.trim().toLowerCase();
-        return (normalizePhone(memberPhone).isNotEmpty && phone == normalizePhone(memberPhone)) || (name.isNotEmpty && name == memberName.toLowerCase());
-      }).toList();
-"""
-replace_once(old_contract, new_contract, "all installment contracts")
-
-anchor = """      final projectRows = inv.where((v) {
+      final projectRows = inv.where((v) {
         final phone = normalizePhone('${v['MemberPhone'] ?? v['Phone'] ?? ''}');
         final name = '${v['MemberName'] ?? ''}'.trim().toLowerCase();
         return (normalizePhone(memberPhone).isNotEmpty && phone == normalizePhone(memberPhone)) || (name.isNotEmpty && name == memberName.toLowerCase());
       }).toList();
-"""
-addition = anchor + """
-      // Same total investment/profit calculation used by InvestmentScreen.
-      final allProjectInvestment = inv.fold<double>(
-        0, (sum, item) => sum + _amount(item['InvestAmount']));
-      final allProjectProfit = inv.fold<double>(
-        0, (sum, item) => sum + _amount(item['ProfitAmount']));
-      final allInstallmentInvestment = allContracts.fold<double>(
-        0, (sum, contract) =>
-            sum + _amount(contract['CostPrice'] ?? contract['costPrice']));
-      final allInstallmentProfit = allContracts.fold<double>(
-        0, (sum, contract) {
-          final sale = _amount(contract['SalePrice'] ?? contract['salePrice']);
-          final cost = _amount(contract['CostPrice'] ?? contract['costPrice']);
-          return sum + (sale - cost).clamp(0, double.infinity);
-        });
-      final memberCount =
-          (membersRaw is List ? membersRaw : <dynamic>[])
-              .where((member) => member is Map).length;
-      final sharedInvestment =
-          allProjectInvestment + allInstallmentInvestment;
-      final sharedProfit = allProjectProfit + allInstallmentProfit;
-      final perMemberProfit =
-          memberCount > 0 ? sharedProfit / memberCount : 0.0;
-"""
-replace_once(anchor, addition, "shared investment calculation")
+      double invested = 0;
+      for (final c in contractRows) { invested += _amount(c['CostPrice'] ?? c['costPrice']); }
+      for (final v in projectRows) { invested += _amount(v['InvestAmount']); }
 
-replace_once(
-"        memberInvestment = invested;\n        loading = false;",
-"        memberInvestment = invested;\n"
-"        totalCommunityInvestment = sharedInvestment;\n"
-"        memberProfitShare = perMemberProfit;\n"
-"        totalMemberCount = memberCount;\n"
-"        loading = false;",
-"save shared summary"
-)
+      final allContracts = installmentRaw is Map && installmentRaw['contracts'] is List
+          ? (installmentRaw['contracts'] as List).whereType<Map>()
+          : <Map>[];
+      double totalInvested = 0;
+      for (final c in allContracts) { totalInvested += _amount(c['CostPrice'] ?? c['costPrice']); }
+      for (final v in inv) { totalInvested += _amount(v['InvestAmount'] ?? v['investAmount']); }
+      final memberRows = membersRaw is List ? membersRaw.whereType<Map>().toList() : <Map>[];
+      final memberNames = memberRows.map((m) => '${m['Name'] ?? ''}'.trim()).where((n) => n.isNotEmpty).toSet();
+      final count = memberNames.length;
+      if (!mounted) return;
+      setState(() {
+        transactions = filtered.reversed.toList();
+        investments = projectRows;
+        memberContracts = contractRows;
+        memberProjects = projectRows;
+        deposits = d; dues = due; income = inc; expenses = exp;
+        memberInvestment = invested;
+        societyInvestment = totalInvested;
+        societyProfit = allProfit;
+        societyMemberCount = count;
+        memberProfitShare = count > 0 ? allProfit / count : 0;
+        loading = false;
+      });
+    } catch (e) { if (mounted) setState(() { error = e.toString().replaceFirst('Exception: ', ''); loading = false; }); }
+  }
 
-replace_once(
-"          _stat('মোট বিনিয়োগ', memberInvestment, const Color(0xFF6841C6), Icons.account_balance_wallet_rounded),",
-"          _stat('মোট বিনিয়োগ', totalCommunityInvestment, const Color(0xFF6841C6), Icons.account_balance_wallet_rounded),\n"
-"          _stat('সদস্যপ্রতি বিনিয়োগ-লাভ', memberProfitShare, Colors.teal, Icons.pie_chart_rounded),",
-"investment summary card"
-)
-
-replace_once(
-"        ]),\n        const SizedBox(height: 16), _sectionTitle('সদস্যের তথ্য'),",
-"        ]),\n"
-"        if (totalMemberCount > 0)\n"
-"          Padding(\n"
-"            padding: const EdgeInsets.only(top: 6),\n"
-"            child: Text(\n"
-"              'সমিতির মোট বিনিয়োগ-লাভ $totalMemberCount জন সদস্যের মধ্যে সমানভাবে ভাগ করা হয়েছে।',\n"
-"              style: const TextStyle(fontSize: 11, color: Colors.black54),\n"
-"            ),\n"
-"          ),\n"
-"        const SizedBox(height: 16), _sectionTitle('সদস্যের তথ্য'),",
-"member count note"
-)
-
-replace_once(
-"const Text('লাভ / আয়: সদস্যের নামে রেকর্ড করা পরিশোধিত “আয়” লেনদেনের যোগফল। বিনিয়োগে শুধু সদস্যের সাথে যুক্ত প্রকল্প ও কিস্তির চুক্তি দেখানো হয়।'",
-"const Text('সদস্যের ব্যক্তিগত বিনিয়োগের তালিকা নিচে দেখানো হয়েছে। সমিতির মোট বিনিয়োগ ও সদস্যপ্রতি লাভ উপরের সারাংশে দেখানো হয়েছে.'",
-"summary explanation"
-)
-
-path.write_text(source, encoding="utf-8")
-print("সফল: শুধু lib/screens/member_profile_screen.dart আপডেট হয়েছে।")
+  @override
+  Widget build(BuildContext context) {
+    final name = memberName.isEmpty ? 'নাম পাওয়া যায়নি' : memberName;
+    final role = (widget.member['Designation'] ?? (widget.member['Role'] == 'Admin' ? 'প্রতিষ্ঠাতা / অ্যাডমিন' : 'সদস্য')).toString();
+    return Scaffold(backgroundColor: const Color(0xFFF5F3EE), appBar: AppBar(title: const Text('Member 360°'), backgroundColor: const Color(0xFF142F52), foregroundColor: Colors.white, actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      body: loading ? const Center(child: CircularProgressIndicator()) : error != null ? _errorView() : RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [
+        Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)), child: Row(children: [Stack(children: [CircleAvatar(radius: 34, backgroundColor: const Color(0xFF142F52), backgroundImage: _photoUrl.isNotEmpty ? NetworkImage(_photoUrl) : null, child: _photoUrl.isEmpty ? Text(name.isEmpty ? '?' : name.substring(0, 1), style: const TextStyle(color: Colors.white, fontSize: 24)) : null), if (_canEditPhoto) Positioned(right: -2, bottom: -2, child: Material(color: const Color(0xFFD0A522), shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: _uploadingPhoto ? null : _changeMemberPhoto, child: Padding(padding: const EdgeInsets.all(5), child: _uploadingPhoto ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.camera_alt, color: Colors.white, size: 15)))))]), const SizedBox(width: 14), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)), const SizedBox(height: 4), Text(memberPhone), Text(role, style: const TextStyle(color: Color(0xFF142F52), fontWeight: FontWeight.w600))]))])),
+        const SizedBox(height: 14),
+        Container(padding: const EdgeInsets.all(15), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [const Expanded(child: Text('সামাজিক যোগাযোগ', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF142F52), fontSize: 16))), if (_canEditSocial) IconButton(tooltip: 'লিংক সম্পাদনা', onPressed: _editSocialLinks, icon: const Icon(Icons.edit, color: Color(0xFF142F52)))]), Wrap(spacing: 9, runSpacing: 8, children: [if (_whatsappLink.isNotEmpty) OutlinedButton.icon(onPressed: () => _openSocial(_whatsappLink, whatsapp: true), icon: const Icon(Icons.chat, color: Color(0xFF25D366)), label: const Text('WhatsApp')), if (_messengerLink.isNotEmpty) OutlinedButton.icon(onPressed: () => _openSocial(_messengerLink, whatsapp: false), icon: const Icon(Icons.facebook, color: Color(0xFF1877F2)), label: const Text('Messenger')), if (_whatsappLink.isEmpty && _messengerLink.isEmpty) const Text('এখনো যোগাযোগের লিংক যোগ করা হয়নি', style: TextStyle(color: Colors.black54, fontSize: 12)), if (_canEditSocial && _whatsappLink.isEmpty && _messengerLink.isEmpty) TextButton.icon(onPressed: _editSocialLinks, icon: const Icon(Icons.add), label: const Text('লিংক যোগ করুন'))])])),
+        const SizedBox(height: 14),
+        GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.75, children: [
+          _stat('মোট জমা', deposits, Colors.green, Icons.south_west),
+          _stat('আমার বিনিয়োগ', memberInvestment, const Color(0xFF6841C6), Icons.account_balance_wallet_rounded),
+          _stat('সমিতির মোট বিনিয়োগ', societyInvestment, const Color(0xFF3949AB), Icons.account_balance),
+          _stat('আমার লাভ / আয়', income, Colors.blue, Icons.trending_up),
+          _stat('লাভের প্রাপ্য অংশ', memberProfitShare, Colors.teal, Icons.pie_chart),
+          _stat('বকেয়া', dues, Colors.red, Icons.pending_actions),
+          _stat('মোট ব্যয়', expenses, Colors.deepOrange, Icons.trending_down),
+        ]),
+        const SizedBox(height: 16), _sectionTitle('সদস্যের তথ্য'), _info('ফোন', memberPhone), _info('ইমেইল', (widget.member['Email'] ?? '—').toString()), _info('পদবি', role), _info('অ্যাকাউন্টের ধরন', (widget.member['Role'] ?? 'Member').toString()),
+        const SizedBox(height: 16), _sectionTitle('সাম্প্রতিক লেনদেন (${transactions.length})'),
+        if (transactions.isEmpty) const _Empty(text: 'এই সদস্যের নামে কোনো লেনদেন পাওয়া যায়নি') else ...transactions.take(50).map(_transaction),
+        const SizedBox(height: 16), _sectionTitle('সদস্যের বিনিয়োগ (${memberContracts.length + memberProjects.length})'),
+        if (memberContracts.isEmpty && memberProjects.isEmpty) const _Empty(text: 'এই সদস্যের নামে কোনো বিনিয়োগ / কিস্তির চুক্তি পাওয়া যায়নি') else ...[
+          ...memberContracts.take(30).map((v) => Card(child: ListTile(leading: const CircleAvatar(backgroundColor: Color(0xFFEDE7F6), child: Icon(Icons.shopping_bag_rounded, color: Color(0xFF6841C6))), title: Text((v['ProductName'] ?? v['productName'] ?? 'কিস্তির পণ্য').toString()), subtitle: Text('কিস্তি • অবস্থা: ${(v['Status'] ?? v['status'] ?? '—')}'), trailing: Text('৳ ${_amount(v['CostPrice'] ?? v['costPrice']).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800))))),
+          ...memberProjects.take(30).map((v) => Card(child: ListTile(leading: const Icon(Icons.business_center, color: Color(0xFF142F52)), title: Text((v['ProjectName'] ?? v['projectName'] ?? 'প্রকল্প').toString()), subtitle: Text('অবস্থা: ${(v['Status'] ?? '—')}'), trailing: Text('৳ ${_amount(v['InvestAmount']).toStringAsFixed(0)}')))),
+        ],
+        const SizedBox(height: 10), Text('সমিতির মোট লাভ: ৳ ${societyProfit.toStringAsFixed(0)} • সদস্য: $societyMemberCount জন। লাভের প্রাপ্য অংশ সমিতির মোট পরিশোধিত লাভ ÷ মোট সদস্যসংখ্যা হিসেবে দেখানো হয়েছে।', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      ])));
+  }
+  Widget _errorView() => Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off, size: 44, color: Colors.red), const SizedBox(height: 12), Text(error!, textAlign: TextAlign.center), const SizedBox(height: 12), ElevatedButton(onPressed: _load, child: const Text('আবার চেষ্টা করুন'))])));
+  Widget _stat(String title, double value, Color color, IconData icon) => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withOpacity(.2))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, color: color), const SizedBox(height: 5), Text(title, style: const TextStyle(color: Colors.black54)), Text('৳ ${value.toStringAsFixed(0)}', style: TextStyle(color: color, fontSize: 19, fontWeight: FontWeight.bold))]));
+  Widget _sectionTitle(String t) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)));
+  Widget _info(String k, String v) => Card(margin: const EdgeInsets.only(bottom: 5), child: ListTile(dense: true, title: Text(k, style: const TextStyle(color: Colors.grey)), trailing: Text(v, style: const TextStyle(fontWeight: FontWeight.w600))));
+  Widget _transaction(Map<String,dynamic> tx) { final type = (tx['Type'] ?? 'লেনদেন').toString(); final paid = (tx['Status'] ?? 'Paid') == 'Paid'; final amount = _amount(tx['Amount']); final isCredit = type == 'জমা' || type == 'আয়' || type == 'আয়'; return Card(margin: const EdgeInsets.only(bottom: 7), child: ListTile(leading: CircleAvatar(backgroundColor: (isCredit ? Colors.green : Colors.orange).withOpacity(.12), child: Icon(isCredit ? Icons.call_received : Icons.receipt_long, color: isCredit ? Colors.green : Colors.orange)), title: Text(type), subtitle: Text('${tx['Date'] ?? 'তারিখ নেই'} • ${paid ? 'পরিশোধিত' : 'বকেয়া'}'), trailing: Text('৳ ${amount.toStringAsFixed(0)}', style: TextStyle(fontWeight: FontWeight.bold, color: isCredit ? Colors.green : Colors.red)))); }
+}
+class _Empty extends StatelessWidget { final String text; const _Empty({required this.text}); @override Widget build(BuildContext context) => Padding(padding: const EdgeInsets.all(18), child: Center(child: Text(text, style: const TextStyle(color: Colors.grey)))); }
