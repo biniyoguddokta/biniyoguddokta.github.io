@@ -60,86 +60,111 @@ class _MoreScreenState extends State<MoreScreen> {
     _fetchStats();
   }
 
-  void _fetchStats() async {
+  Future<void> _fetchStats() async {
     if (!mounted) return;
     setState(() => isLoadingStats = true);
 
-    var membersRes = await ApiService.getAllMembers();
-    if (membersRes is List) {
-      totalMembers = membersRes.length;
-    }
+    try {
+      // একই API snapshot থেকে সদস্য, লেনদেন, বিনিয়োগ ও কিস্তির তথ্য আনা হচ্ছে।
+      final results = await Future.wait([
+        ApiService.getAllMembers(),
+        ApiService.getTransactions(),
+        ApiService.getInvestments(),
+        ApiService.getInstallmentData(),
+      ]);
 
-    var txRes = await ApiService.getTransactions();
-    if (txRes is List) {
-      List<dynamic> tempMyTx = txRes
-          .where(
-            (tx) => tx['MemberName'].toString().trim() == name.trim(),
-          )
-          .toList();
+      final membersRes = results[0];
+      final txRes = results[1];
+      final invRes = results[2];
+      final installmentRes = results[3];
+
+      final members = membersRes is List ? membersRes : <dynamic>[];
+      final transactions = txRes is List ? txRes : <dynamic>[];
+      final investments = invRes is List ? invRes : <dynamic>[];
+      final contracts = installmentRes is Map &&
+              installmentRes['contracts'] is List
+          ? installmentRes['contracts'] as List
+          : <dynamic>[];
+
+      double amountOf(dynamic value) => double.tryParse(
+            (value ?? '0').toString().replaceAll(',', '').trim(),
+          ) ?? 0.0;
+
+      bool isActiveInvestment(dynamic item) {
+        final status = (item is Map ? item['Status'] : null)
+            ?.toString().trim() ?? '';
+        return status == 'সক্রিয়' || status == 'চলমান';
+      }
+
+      bool isActiveContract(dynamic item) {
+        final status = (item is Map ? item['Status'] : null)
+                ?.toString().trim() ??
+            'চলমান';
+        return !['সম্পন্ন', 'বাতিল', 'cancelled', 'completed']
+            .contains(status.toLowerCase());
+      }
+
+      final myTx = transactions.where((tx) {
+        if (tx is! Map) return false;
+        return (tx['MemberName'] ?? '').toString().trim() == name.trim();
+      }).toList();
 
       double tempDeposit = 0.0;
       double tempIncome = 0.0;
-
-      for (var tx in tempMyTx) {
-        double amount =
-            double.tryParse(tx['Amount'].toString()) ?? 0.0;
-
-        if (tx['Status'] == 'Paid') {
-          if (tx['Type'] == 'জমা' || tx['Type'] == 'বিলম্ব ফী') {
-            tempDeposit += amount;
-          }
-          if (tx['Type'] == 'আয়') {
-            tempIncome += amount;
-          }
+      for (final tx in myTx) {
+        if (tx is! Map || tx['Status'] != 'Paid') continue;
+        final amount = amountOf(tx['Amount']);
+        if (tx['Type'] == 'জমা' || tx['Type'] == 'বিলম্ব ফী') {
+          tempDeposit += amount;
         }
+        if (tx['Type'] == 'আয়') tempIncome += amount;
       }
+
+      double tempInvestment = 0.0;
+      double totalProjectProfit = 0.0;
+      int tempActiveProjects = 0;
+      final myInv = <dynamic>[];
+      for (final inv in investments) {
+        if (inv is! Map) continue;
+        tempInvestment += amountOf(inv['InvestAmount']);
+        totalProjectProfit += amountOf(inv['ProfitAmount']);
+        if (isActiveInvestment(inv)) tempActiveProjects++;
+        myInv.add(inv);
+      }
+
+      // InvestmentScreen-এর মতো কিস্তি চুক্তির ক্রয়মূল্য ও লাভ গণনা।
+      double installmentProfit = 0.0;
+      int activeInstallments = 0;
+      for (final contract in contracts) {
+        if (contract is! Map) continue;
+        final cost = amountOf(contract['CostPrice']);
+        final sale = amountOf(contract['SalePrice']);
+        installmentProfit += (sale - cost).clamp(0.0, double.infinity).toDouble();
+        if (isActiveContract(contract)) activeInstallments++;
+      }
+
+      final memberCount = members.length;
+      final totalExpectedProfit = totalProjectProfit + installmentProfit;
+      final equalMemberProfit = memberCount > 0
+          ? totalExpectedProfit / memberCount
+          : 0.0;
 
       if (!mounted) return;
       setState(() {
-        myTransactions = tempMyTx.reversed.toList();
+        totalMembers = memberCount;
+        myTransactions = myTx.reversed.toList();
         totalDeposit = tempDeposit;
         myIncome = tempIncome;
-      });
-    }
-
-    var invRes = await ApiService.getInvestments();
-    if (invRes is List) {
-      double tempTotalProjectProfit = 0.0;
-      double tempInv = 0.0;
-      int tempActive = 0;
-      List<dynamic> tempMyInv = [];
-
-      for (var inv in invRes) {
-        double profit =
-            double.tryParse(inv['ProfitAmount'].toString()) ?? 0.0;
-        double amount =
-            double.tryParse(inv['InvestAmount'].toString()) ?? 0.0;
-
-        tempTotalProjectProfit += profit;
-
-        // বিনিয়োগ পেজের সব প্রকল্পকেই এখানে সক্রিয় প্রকল্প হিসেবে গণনা করা হচ্ছে
-        // (Status ফিল্ডের ভিন্ন ভিন্ন মান — 'সক্রিয়'/'চলমান' ইত্যাদি — নির্বিশেষে)।
-        tempActive++;
-        tempInv += amount;
-        tempMyInv.add(inv);
-      }
-
-      double perMemberProfit = 0.0;
-      if (totalMembers > 0) {
-        perMemberProfit = tempTotalProjectProfit / totalMembers;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        totalInvestment = tempInv;
-        activeProjects = tempActive;
-        myInvestments = tempMyInv;
-        myProfitShare = perMemberProfit;
+        totalInvestment = tempInvestment;
+        activeProjects = tempActiveProjects + activeInstallments;
+        myInvestments = myInv;
+        myProfitShare = equalMemberProfit;
         isLoadingStats = false;
       });
-    } else {
+    } catch (e) {
       if (!mounted) return;
       setState(() => isLoadingStats = false);
+      debugPrint('MoreScreen stats load failed: $e');
     }
   }
 
