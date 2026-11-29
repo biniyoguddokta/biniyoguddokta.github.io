@@ -117,11 +117,11 @@ class _MoreScreenState extends State<MoreScreen> {
 
         tempTotalProjectProfit += profit;
 
-        if (inv['Status'] == 'সক্রিয়') {
-          tempActive++;
-          tempInv += amount;
-          tempMyInv.add(inv);
-        }
+        // বিনিয়োগ পেজের সব প্রকল্পকেই এখানে সক্রিয় প্রকল্প হিসেবে গণনা করা হচ্ছে
+        // (Status ফিল্ডের ভিন্ন ভিন্ন মান — 'সক্রিয়'/'চলমান' ইত্যাদি — নির্বিশেষে)।
+        tempActive++;
+        tempInv += amount;
+        tempMyInv.add(inv);
       }
 
       double perMemberProfit = 0.0;
@@ -546,7 +546,7 @@ class _MoreScreenState extends State<MoreScreen> {
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
-    double displayTotalProfit = myProfitShare + myIncome;
+    double displayTotalProfit = myProfitShare;
 
     return Scaffold(
       backgroundColor:
@@ -710,7 +710,7 @@ class _MoreScreenState extends State<MoreScreen> {
                                     const SizedBox(height: 5),
                                     Text(
                                       _showInvestment
-                                          ? "৳ ${totalInvestment.toStringAsFixed(0)}"
+                                          ? "৳ ${totalDeposit.toStringAsFixed(0)}"
                                           : "৳ ******",
                                       style: const TextStyle(
                                         color: Colors.white,
