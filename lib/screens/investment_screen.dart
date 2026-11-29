@@ -17,6 +17,14 @@ class _InvestmentScreenState extends State<InvestmentScreen> {
   bool isLoading = true;
   String selectedTab = "সক্রিয়";
 
+  // ব্যাকএন্ডে নতুন বিনিয়োগ ডিফল্টভাবে 'চলমান' status দিয়ে সংরক্ষিত হয় (Code-Final.gs),
+  // তাই 'সক্রিয়' ও 'চলমান' উভয়কেই এখানে একই (active) অবস্থা হিসেবে ধরা হচ্ছে, নইলে
+  // নতুন যোগ করা প্রজেক্ট ড্যাশবোর্ড/তালিকায় ভুলভাবে ০ হিসেবে দেখাবে।
+  bool _isActive(dynamic status) {
+    final s = (status ?? '').toString().trim();
+    return s == 'সক্রিয়' || s == 'চলমান';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -161,7 +169,11 @@ class _InvestmentScreenState extends State<InvestmentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = investments.where((inv) => (inv['Status'] ?? 'সক্রিয়').toString() == selectedTab).toList();
+    final filtered = investments.where((inv) {
+      final s = (inv['Status'] ?? 'সক্রিয়').toString();
+      if (selectedTab == 'সক্রিয়') return _isActive(s);
+      return s == selectedTab;
+    }).toList();
     final projectInvestment = investments.fold<double>(
       0,
       (sum, item) => sum +
@@ -228,7 +240,7 @@ class _InvestmentScreenState extends State<InvestmentScreen> {
                       Row(children: [
                         _heroMetric('${investments.length + installmentContracts.length}', 'মোট বিনিয়োগ'),
                         const SizedBox(width: 22),
-                        _heroMetric('${investments.where((e) => (e['Status'] ?? '') == 'সক্রিয়').length + activeInstallments}', 'চলমান'),
+                        _heroMetric('${investments.where((e) => _isActive(e['Status'])).length + activeInstallments}', 'চলমান'),
                         const SizedBox(width: 22),
                         _heroMetric('${investments.where((e) => (e['Status'] ?? '') == 'সম্পন্ন').length + completedInstallments}', 'সম্পন্ন'),
                       ]),
@@ -298,7 +310,7 @@ class _InvestmentScreenState extends State<InvestmentScreen> {
 
   Widget _projectCard(Map inv, bool isAdmin, NumberFormat money) {
     final status = (inv['Status'] ?? 'অজানা').toString();
-    final active = status == 'সক্রিয়';
+    final active = _isActive(status);
     final amount = double.tryParse('${inv['InvestAmount'] ?? 0}'.replaceAll(',', '')) ?? 0;
     final expectedProfit = double.tryParse('${inv['ProfitAmount'] ?? 0}'.replaceAll(',', '')) ?? 0;
     return Container(
