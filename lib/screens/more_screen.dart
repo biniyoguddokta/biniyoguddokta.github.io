@@ -447,7 +447,7 @@ class _MoreScreenState extends State<MoreScreen> {
                           return ListTile(
                             leading: const Icon(
                               Icons.menu_book,
-                              color: Colors.purple,
+                              color: Color(0xFF142F52),
                             ),
                             title: Text(
                               item['ProjectName'].toString(),
@@ -560,7 +560,7 @@ class _MoreScreenState extends State<MoreScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF6817D8), Color(0xFF3422C8), Color(0xFF7A20E8)],
+                  colors: [Color(0xFF0D1F3C), Color(0xFF142F52), Color(0xFF1B3B66)],
                 ),
                 borderRadius: BorderRadius.only(
                   bottomLeft: Radius.circular(24),
@@ -603,14 +603,14 @@ class _MoreScreenState extends State<MoreScreen> {
                                       return const Icon(
                                         Icons.person,
                                         size: 40,
-                                        color: Color(0xFF6817D8),
+                                        color: Color(0xFF142F52),
                                       );
                                     },
                                   )
                                 : const Icon(
                                     Icons.person,
                                     size: 40,
-                                    color: Color(0xFF6817D8),
+                                    color: Color(0xFF142F52),
                                   ),
                           ),
                         ),
@@ -622,7 +622,7 @@ class _MoreScreenState extends State<MoreScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(5),
                               decoration: const BoxDecoration(
-                                color: Colors.blue,
+                                color: Color(0xFFD0A522),
                                 shape: BoxShape.circle,
                               ),
                               child: isUploading
@@ -685,12 +685,12 @@ class _MoreScreenState extends State<MoreScreen> {
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
-                                colors: [Color(0xFF6817D8), Color(0xFF3422C8)],
+                                colors: [Color(0xFF0D1F3C), Color(0xFF142F52)],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(18),
-                              boxShadow: [BoxShadow(color: Color(0xFF6817D8).withOpacity(.18), blurRadius: 14, offset: Offset(0, 6))],
+                              boxShadow: [BoxShadow(color: Color(0xFF142F52).withOpacity(.25), blurRadius: 14, offset: Offset(0, 6))],
                             ),
                             child: Row(
                               mainAxisAlignment:
