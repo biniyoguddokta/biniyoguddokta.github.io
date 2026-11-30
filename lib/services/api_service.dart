@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'audit_log_service.dart';
 
@@ -11,10 +12,13 @@ class ApiService {
   static final Map<String, Future<dynamic>> _pendingGets = {};
   static int _cacheGeneration = 0;
 
-  // IMPORTANT:
-  // Verify this URL against your latest Google Apps Script deployment.
+  // Google Apps Script URL
   static const String baseUrl =
       'https://script.google.com/macros/s/AKfycby8WDNL-Mvy34P04vw_zbkexLjE8OjqDIXVlP7HYS6Bq6R_v8SEqhLPx3sL0Q89YdvetQ/exec';
+
+  // Cloudflare Firebase Authentication Worker
+  static const String firebaseWorkerUrl =
+      'https://biniyoguddokta-firebase-auth.realmirazx2.workers.dev/';
 
   static const Map<String, String> _postHeaders = {
     'Content-Type': 'text/plain;charset=utf-8',
@@ -27,7 +31,6 @@ class ApiService {
   }
 
   // POST using a CORS-safelisted content type.
-  // The browser follows Apps Script redirects automatically.
   static Future<http.Response> _postAppsScript(
     Uri uri,
     Map<String, String> headers,
@@ -47,14 +50,13 @@ class ApiService {
     required String pin,
   }) async {
     try {
-      final uri = Uri.parse(baseUrl).replace(
-        queryParameters: {'action': 'login'},
-      );
-
-      final response = await _postAppsScript(
-        uri,
-        _postHeaders,
-        jsonEncode({
+      // 1. Login through Cloudflare Worker
+      final response = await http.post(
+        Uri.parse(firebaseWorkerUrl),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
           'phone': phone,
           'pin': pin,
         }),
@@ -63,7 +65,8 @@ class ApiService {
       if (response.statusCode != 200) {
         return {
           'status': 'error',
-          'message': 'Server Error: ${response.statusCode}',
+          'message':
+              'Authentication Server Error: ${response.statusCode}',
         };
       }
 
@@ -76,41 +79,81 @@ class ApiService {
         };
       }
 
-      if (decoded['status'] == 'success') {
-        final user = Map<String, dynamic>.from(
-          decoded['user'] as Map,
-        );
-
-        final token = (decoded['token'] ?? '').toString();
-
-        if (token.isEmpty) {
-          return {
-            'status': 'error',
-            'message': 'সার্ভার লগইন টোকেন দেয়নি।',
-          };
-        }
-
-        final prefs = await SharedPreferences.getInstance();
-
-        await prefs.setString('authToken', token);
-        await prefs.setBool('isLoggedIn', true);
-        await prefs.setString(
-          'userPhone',
-          (user['phone'] ?? phone).toString(),
-        );
-        await prefs.setString(
-          'userRole',
-          (user['role'] ?? 'Member').toString(),
-        );
-        await prefs.setString(
-          'userName',
-          (user['name'] ?? 'User').toString(),
-        );
-
-        clearCache();
+      if (decoded['status'] != 'success') {
+        return {
+          'status': 'error',
+          'message':
+              decoded['message']?.toString() ?? 'লগইন ব্যর্থ হয়েছে।',
+        };
       }
 
+      final firebaseCustomToken =
+          (decoded['firebaseCustomToken'] ?? '').toString();
+
+      final appsScriptToken =
+          (decoded['token'] ?? '').toString();
+
+      if (firebaseCustomToken.isEmpty ||
+          appsScriptToken.isEmpty) {
+        return {
+          'status': 'error',
+          'message': 'Authentication Token পাওয়া যায়নি।',
+        };
+      }
+
+      // 2. Sign in to Firebase Authentication
+      final userCredential =
+          await FirebaseAuth.instance.signInWithCustomToken(
+        firebaseCustomToken,
+      );
+
+      if (userCredential.user == null) {
+        return {
+          'status': 'error',
+          'message': 'Firebase Authentication সম্পন্ন হয়নি।',
+        };
+      }
+
+      // 3. Save Google Apps Script session
+      final user = Map<String, dynamic>.from(
+        decoded['user'] as Map,
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+
+      await prefs.setString('authToken', appsScriptToken);
+      await prefs.setBool('isLoggedIn', true);
+
+      await prefs.setString(
+        'userPhone',
+        (user['phone'] ?? phone).toString(),
+      );
+
+      await prefs.setString(
+        'userRole',
+        (user['role'] ?? 'Member').toString(),
+      );
+
+      await prefs.setString(
+        'userName',
+        (user['name'] ?? 'User').toString(),
+      );
+
+      // Save Firebase UID for reference
+      await prefs.setString(
+        'firebaseUid',
+        userCredential.user!.uid,
+      );
+
+      clearCache();
+
       return Map<String, dynamic>.from(decoded);
+    } on FirebaseAuthException catch (e) {
+      return {
+        'status': 'error',
+        'message':
+            'Firebase Authentication Error: ${e.message ?? e.code}',
+      };
     } catch (e) {
       return {
         'status': 'error',
@@ -120,6 +163,9 @@ class ApiService {
   }
 
   static Future<void> logout() async {
+    // Sign out from Firebase
+    await FirebaseAuth.instance.signOut();
+
     final prefs = await SharedPreferences.getInstance();
 
     await prefs.remove('authToken');
@@ -127,6 +173,7 @@ class ApiService {
     await prefs.remove('userPhone');
     await prefs.remove('userRole');
     await prefs.remove('userName');
+    await prefs.remove('firebaseUid');
 
     clearCache();
   }
@@ -300,7 +347,8 @@ class ApiService {
       } else {
         await AuditLogService.record(
           action: action,
-          details: result['message']?.toString() ?? 'Request rejected',
+          details:
+              result['message']?.toString() ?? 'Request rejected',
           status: 'error',
         );
       }
@@ -452,7 +500,9 @@ class ApiService {
   static Future<Map<String, dynamic>> deleteInvestment({
     required String rowIndex,
   }) =>
-      _postData('deleteInvestment', {'rowIndex': rowIndex});
+      _postData('deleteInvestment', {
+        'rowIndex': rowIndex,
+      });
 
   // ---------------- Installment Module ----------------
 
