@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,6 +8,7 @@ import '../app_state.dart';
 import 'login_screen.dart';
 import 'app_settings_screen.dart';
 import 'advanced_features_screen.dart';
+import 'migration_preview_screen.dart';
 
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
@@ -65,7 +65,6 @@ class _MoreScreenState extends State<MoreScreen> {
     setState(() => isLoadingStats = true);
 
     try {
-      // একই API snapshot থেকে সদস্য, লেনদেন, বিনিয়োগ ও কিস্তির তথ্য আনা হচ্ছে।
       final results = await Future.wait([
         ApiService.getAllMembers(),
         ApiService.getTransactions(),
@@ -132,14 +131,14 @@ class _MoreScreenState extends State<MoreScreen> {
         myInv.add(inv);
       }
 
-      // InvestmentScreen-এর মতো কিস্তি চুক্তির ক্রয়মূল্য ও লাভ গণনা।
       double installmentProfit = 0.0;
       int activeInstallments = 0;
       for (final contract in contracts) {
         if (contract is! Map) continue;
         final cost = amountOf(contract['CostPrice']);
         final sale = amountOf(contract['SalePrice']);
-        installmentProfit += (sale - cost).clamp(0.0, double.infinity).toDouble();
+        installmentProfit +=
+            (sale - cost).clamp(0.0, double.infinity).toDouble();
         if (isActiveContract(contract)) activeInstallments++;
       }
 
@@ -182,7 +181,6 @@ class _MoreScreenState extends State<MoreScreen> {
       if (!mounted) return;
       setState(() => isUploading = true);
 
-      // XFile.readAsBytes() Android এবং Web উভয় প্ল্যাটফর্মে কাজ করে।
       List<int> imageBytes = await image.readAsBytes();
 
       String base64String = base64Encode(imageBytes);
@@ -264,7 +262,6 @@ class _MoreScreenState extends State<MoreScreen> {
     );
   }
 
-  // পিন পরিবর্তনের ফাংশন
   void _showPinChangeDialog() {
     TextEditingController oldPinController = TextEditingController();
     TextEditingController newPinController = TextEditingController();
@@ -585,7 +582,11 @@ class _MoreScreenState extends State<MoreScreen> {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF0D1F3C), Color(0xFF142F52), Color(0xFF1B3B66)],
+                  colors: [
+                    Color(0xFF0D1F3C),
+                    Color(0xFF142F52),
+                    Color(0xFF1B3B66)
+                  ],
                 ),
                 borderRadius: BorderRadius.only(
                   bottomLeft: Radius.circular(24),
@@ -710,12 +711,22 @@ class _MoreScreenState extends State<MoreScreen> {
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
-                                colors: [Color(0xFF0D1F3C), Color(0xFF142F52)],
+                                colors: [
+                                  Color(0xFF0D1F3C),
+                                  Color(0xFF142F52)
+                                ],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(18),
-                              boxShadow: [BoxShadow(color: Color(0xFF142F52).withOpacity(.25), blurRadius: 14, offset: Offset(0, 6))],
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF142F52)
+                                      .withOpacity(.25),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                )
+                              ],
                             ),
                             child: Row(
                               mainAxisAlignment:
@@ -826,13 +837,31 @@ class _MoreScreenState extends State<MoreScreen> {
                       ),
               ),
             ),
+
+            // Firebase Migration Preview: শুধু Admin দেখতে পারবেন।
+            if (role.trim().toLowerCase() == 'admin')
+              _buildMenuTile(
+                Icons.cloud_sync_outlined,
+                "Firebase Migration Preview",
+                () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const MigrationPreviewScreen(),
+                    ),
+                  );
+                },
+              ),
+
             _buildMenuTile(
               Icons.auto_awesome,
               "উন্নত ফিচারসমূহ",
               () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const AdvancedFeaturesScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => const AdvancedFeaturesScreen(),
+                  ),
                 );
               },
             ),
