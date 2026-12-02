@@ -1,5 +1,8 @@
+
 import 'package:flutter/material.dart';
+
 import '../services/firebase_migration_service.dart';
+import 'firebase_legacy_admin_screen.dart';
 
 class MigrationPreviewScreen extends StatefulWidget {
   const MigrationPreviewScreen({super.key});
@@ -9,8 +12,16 @@ class MigrationPreviewScreen extends StatefulWidget {
       _MigrationPreviewScreenState();
 }
 
-class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
+class _MigrationPreviewScreenState
+    extends State<MigrationPreviewScreen> {
+  final FirebaseMigrationService _service =
+      FirebaseMigrationService();
+
   late Future<Map<String, int>> _previewFuture;
+
+  bool _importing = false;
+
+  Map<String, int>? _importResults;
 
   static const Map<String, String> _labels = {
     'members': 'সদস্য',
@@ -24,6 +35,8 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
     'installment_data_payments': 'কিস্তির পেমেন্ট',
     'installment_data_products': 'কিস্তির পণ্য',
     'installment_data_expenses': 'কিস্তির ব্যয়',
+    'installment_data_linkedMembers': 'কিস্তির সংযুক্ত সদস্য',
+    'installment_data_members': 'কিস্তির সদস্য',
   };
 
   @override
@@ -33,12 +46,98 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
   }
 
   void _loadPreview() {
-    _previewFuture = FirebaseMigrationService().previewLegacyData();
+    _previewFuture = _service.previewLegacyData();
   }
 
   Future<void> _refresh() async {
-    setState(_loadPreview);
+    setState(() {
+      _importResults = null;
+      _loadPreview();
+    });
+
     await _previewFuture;
+  }
+
+  Future<void> _startImport() async {
+    if (_importing) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import নিশ্চিত করুন'),
+        content: const Text(
+          'Google Sheets থেকে পাওয়া ডেটা Firestore-এর '
+          'legacy_ Collection-এ Import করা হবে।\n\n'
+          'আগে থেকে থাকা একই Document ID-এর ডেটা '
+          'Merge হবে। Import শুরু করবেন?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
+            child: const Text('Import শুরু করুন'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _importing = true;
+      _importResults = null;
+    });
+
+    try {
+      final results = await _service.importLegacyData();
+
+      if (!mounted) return;
+
+      setState(() {
+        _importResults = results;
+        _loadPreview();
+      });
+
+      final total = results.values.fold<int>(
+        0,
+        (sum, value) => sum + value,
+      );
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Import সম্পন্ন। মোট $total টি রেকর্ড প্রক্রিয়া হয়েছে।',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Import ব্যর্থ: $e'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _importing = false);
+      }
+    }
+  }
+
+  Future<void> _openAdminScreen() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const FirebaseLegacyAdminScreen(),
+      ),
+    );
   }
 
   @override
@@ -49,7 +148,9 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
         actions: [
           IconButton(
             tooltip: 'আবার যাচাই করুন',
-            onPressed: () => setState(_loadPreview),
+            onPressed: _importing
+                ? null
+                : () => setState(_loadPreview),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -57,8 +158,11 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
       body: FutureBuilder<Map<String, int>>(
         future: _previewFuture,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
           }
 
           if (snapshot.hasError) {
@@ -68,13 +172,18 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.error_outline,
-                        color: Colors.red, size: 42),
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.red,
+                      size: 42,
+                    ),
                     const SizedBox(height: 12),
                     const Text(
                       'ডেটা Preview করা যায়নি',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Text(
@@ -83,7 +192,8 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
                     ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
-                      onPressed: () => setState(_loadPreview),
+                      onPressed: () =>
+                          setState(_loadPreview),
                       icon: const Icon(Icons.refresh),
                       label: const Text('আবার চেষ্টা করুন'),
                     ),
@@ -93,14 +203,27 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
             );
           }
 
-          final counts = snapshot.data ?? const <String, int>{};
-          final total = counts.values.fold<int>(0, (sum, value) => sum + value);
+          final counts =
+              snapshot.data ?? const <String, int>{};
+
+          final total = counts.values.fold<int>(
+            0,
+            (sum, value) => sum + value,
+          );
+
           final entries = counts.entries.toList()
             ..sort((a, b) {
               final aLabel = _labels[a.key] ?? a.key;
               final bLabel = _labels[b.key] ?? b.key;
               return aLabel.compareTo(bLabel);
             });
+
+          final importedTotal =
+              _importResults?.values.fold<int>(
+                    0,
+                    (sum, value) => sum + value,
+                  ) ??
+                  0;
 
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -111,7 +234,8 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(18),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'Google Sheets থেকে পাওয়া রেকর্ড',
@@ -127,26 +251,69 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'এটি শুধু Preview। কোনো ডেটা Firestore-এ Import করা হয়নি।',
+                          'এটি Google Sheets-এর বর্তমান Preview সংখ্যা।',
                           style: TextStyle(color: Colors.grey),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (entries.isEmpty)
-                  const Card(
+
+                if (_importResults != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
                     child: Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Text('কোনো রেকর্ড পাওয়া যায়নি।'),
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'Import ফলাফল',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 17,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'মোট প্রক্রিয়া করা রেকর্ড: $importedTotal টি',
+                          ),
+                          ..._importResults!.entries.map(
+                            (entry) => ListTile(
+                              dense: true,
+                              title: Text(
+                                _labels[entry.key] ?? entry.key,
+                              ),
+                              trailing: Text('${entry.value} টি'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                ],
+
+                const SizedBox(height: 12),
+
                 ...entries.map(
                   (entry) => Card(
                     child: ListTile(
-                      leading: const Icon(Icons.table_chart_outlined),
-                      title: Text(_labels[entry.key] ?? entry.key),
+                      leading: const Icon(
+                        Icons.table_chart_outlined,
+                      ),
+                      title: Text(
+                        _labels[entry.key] ?? entry.key,
+                      ),
                       trailing: Text(
                         '${entry.value} টি',
                         style: const TextStyle(
@@ -157,11 +324,55 @@ class _MigrationPreviewScreenState extends State<MigrationPreviewScreen> {
                     ),
                   ),
                 ),
+
+                const SizedBox(height: 20),
+
+                if (_importing) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 10),
+                  const Center(
+                    child: Text('Firestore-এ Import হচ্ছে...'),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                FilledButton.icon(
+                  onPressed: _importing || entries.isEmpty
+                      ? null
+                      : _startImport,
+                  icon: const Icon(Icons.cloud_upload),
+                  label: const Text('Firestore-এ Import করুন'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                OutlinedButton.icon(
+                  onPressed: _importing
+                      ? null
+                      : _openAdminScreen,
+                  icon: const Icon(Icons.admin_panel_settings),
+                  label: const Text(
+                    'Admin: Edit / Delete ডেটা',
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                ),
+
                 const SizedBox(height: 16),
+
                 const Text(
-                  'পরবর্তী অনুমতি ছাড়া Import শুরু হবে না। এই পাতা শুধু রেকর্ডের সংখ্যা দেখায়।',
+                  'সতর্কতা: Import করলে Firestore-এর '
+                  'আগের ডেটা স্বয়ংক্রিয়ভাবে Delete হবে না। '
+                  'Import-এর আগে Google Sheets-এর ডেটা যাচাই করুন।',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                  style: TextStyle(
+                    color: Colors.grey,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
