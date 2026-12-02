@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'firestore_backend_service.dart';
 
 import 'audit_log_service.dart';
 
@@ -11,6 +12,13 @@ class ApiService {
   static final Map<String, dynamic> _getCache = {};
   static final Map<String, Future<dynamic>> _pendingGets = {};
   static int _cacheGeneration = 0;
+  static bool _forceLegacyBackend = false;
+
+  static Future<T> withLegacyBackend<T>(Future<T> Function() task) async {
+    clearCache();
+    _forceLegacyBackend = true;
+    try { return await task(); } finally { _forceLegacyBackend = false; clearCache(); }
+  }
 
   // Google Apps Script URL
   static const String baseUrl =
@@ -218,6 +226,10 @@ class ApiService {
   }
 
   static Future<dynamic> _fetchData(String action) async {
+    if (FirestoreBackendService.isReady && !_forceLegacyBackend) {
+      try { return await FirestoreBackendService.get(action); }
+      catch (e) { return {'status': 'error', 'message': 'Firestore read failed: $e'}; }
+    }
     try {
       final token = await _token();
 
@@ -276,6 +288,18 @@ class ApiService {
     String action,
     Map<String, dynamic> body,
   ) async {
+    const authMirrorActions = {'addMember', 'updateRole'};
+    if (FirestoreBackendService.isReady && !_forceLegacyBackend && !authMirrorActions.contains(action)) {
+      try {
+        final result = await FirestoreBackendService.post(action, body);
+        clearCache();
+        await AuditLogService.record(action: action, details: 'Firestore operation completed');
+        return result;
+      } catch (e) {
+        await AuditLogService.record(action: action, details: 'Firestore error: $e', status: 'error');
+        return {'status': 'error', 'message': e.toString()};
+      }
+    }
     try {
       final token = await _token();
 
@@ -336,6 +360,14 @@ class ApiService {
       }
 
       final result = Map<String, dynamic>.from(decoded);
+
+      if (result['status'] == 'success' && FirestoreBackendService.isReady && authMirrorActions.contains(action)) {
+        try { await FirestoreBackendService.post(action, body); }
+        catch (syncError) {
+          await AuditLogService.record(action: action, details: 'Apps Script succeeded but Firestore mirror failed: $syncError', status: 'error');
+          return {'status':'error','message':'Google Sheets-এ সংরক্ষিত হয়েছে, কিন্তু Firestore sync ব্যর্থ: $syncError'};
+        }
+      }
 
       if (result['status'] == 'success') {
         clearCache();
