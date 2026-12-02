@@ -37,6 +37,16 @@ class _MigrationPreviewScreenState
     'installment_data_expenses': 'কিস্তির ব্যয়',
     'installment_data_linkedMembers': 'কিস্তির সংযুক্ত সদস্য',
     'installment_data_members': 'কিস্তির সদস্য',
+    'stock_items': 'স্টক পণ্য',
+    'stock_transactions': 'স্টক লেনদেন',
+    'stock_payments': 'স্টক পেমেন্ট',
+    'stock_expenses': 'স্টক ব্যয়',
+    'stock_locations': 'স্টক গুদাম/লোকেশন',
+    'stock_parties': 'স্টক পার্টি',
+    'stock_movements': 'স্টক স্থানান্তর',
+    'stock_adjustments': 'স্টক সমন্বয়',
+    'stock_auditLogs': 'স্টক অডিট লগ',
+    'stock_reservations': 'স্টক রিজার্ভেশন',
   };
 
   @override
