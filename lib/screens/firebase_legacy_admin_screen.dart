@@ -22,6 +22,8 @@ class _FirebaseLegacyAdminScreenState
 
   late Future<List<Map<String, dynamic>>> _recordsFuture;
 
+  bool _saving = false;
+
   @override
   void initState() {
     super.initState();
@@ -41,6 +43,8 @@ class _FirebaseLegacyAdminScreenState
   Future<void> _editRecord(
     Map<String, dynamic> record,
   ) async {
+    if (_saving) return;
+
     final documentId = record['id'].toString();
 
     final data = Map<String, dynamic>.from(
@@ -54,42 +58,42 @@ class _FirebaseLegacyAdminScreenState
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('রেকর্ড Edit করুন'),
-          content: SizedBox(
-            width: 600,
-            child: TextField(
-              controller: controller,
-              maxLines: 18,
-              minLines: 8,
-              keyboardType: TextInputType.multiline,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'JSON data',
-              ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('রেকর্ড Edit করুন'),
+        content: SizedBox(
+          width: 600,
+          child: TextField(
+            controller: controller,
+            maxLines: 18,
+            minLines: 8,
+            keyboardType: TextInputType.multiline,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'JSON data',
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, false),
-              child: const Text('বাতিল'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, true),
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true || !mounted) {
       controller.dispose();
       return;
     }
+
+    setState(() => _saving = true);
 
     try {
       await _service.updateLegacyRecord(
@@ -117,39 +121,44 @@ class _FirebaseLegacyAdminScreenState
       );
     } finally {
       controller.dispose();
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
   Future<void> _deleteRecord(String documentId) async {
+    if (_saving) return;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Delete নিশ্চিত করুন'),
-          content: Text(
-            'এই রেকর্ডটি স্থায়ীভাবে মুছে ফেলবেন?\n\n'
-            'Document ID: $documentId',
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete নিশ্চিত করুন'),
+        content: Text(
+          'এই রেকর্ডটি স্থায়ীভাবে মুছে ফেলবেন?\n\n'
+          'Document ID: $documentId',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, false),
+            child: const Text('বাতিল'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, false),
-              child: const Text('বাতিল'),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-              ),
-              onPressed: () =>
-                  Navigator.pop(dialogContext, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+            onPressed: () =>
+                Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _saving = true);
 
     try {
       await _service.deleteLegacyRecord(
@@ -174,6 +183,10 @@ class _FirebaseLegacyAdminScreenState
           content: Text('Delete ব্যর্থ: $e'),
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
@@ -185,7 +198,9 @@ class _FirebaseLegacyAdminScreenState
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: () => setState(_loadRecords),
+            onPressed: _saving
+                ? null
+                : () => setState(_loadRecords),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -210,16 +225,20 @@ class _FirebaseLegacyAdminScreenState
                     ),
                   )
                   .toList(),
-              onChanged: (value) {
-                if (value == null) return;
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value == null) return;
 
-                setState(() {
-                  _collection = value;
-                  _loadRecords();
-                });
-              },
+                      setState(() {
+                        _collection = value;
+                        _loadRecords();
+                      });
+                    },
             ),
           ),
+          if (_saving)
+            const LinearProgressIndicator(),
           Expanded(
             child: FutureBuilder<
                 List<Map<String, dynamic>>>(
@@ -290,8 +309,11 @@ class _FirebaseLegacyAdminScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           isThreeLine: true,
-                          onTap: () => _editRecord(record),
+                          onTap: _saving
+                              ? null
+                              : () => _editRecord(record),
                           trailing: PopupMenuButton<String>(
+                            enabled: !_saving,
                             onSelected: (action) {
                               if (action == 'edit') {
                                 _editRecord(record);
