@@ -8,6 +8,7 @@ import '../models/report_model.dart';
 import 'api_service.dart';
 import 'loss_project_service.dart';
 import 'stock_service.dart';
+import 'firestore_backend_service.dart';
 
 class ReportApiException implements Exception {
   const ReportApiException(this.message);
@@ -32,6 +33,7 @@ class ReportService {
         'action': 'getCompleteReports', 'token': token,
       });
       Map<String, dynamic>? aggregate;
+      if (!FirestoreBackendService.isReady) {
       try {
         final response = await http.get(uri).timeout(_timeout);
         if (response.statusCode == 200 && response.body.trim().isNotEmpty &&
@@ -44,6 +46,7 @@ class ReportService {
         }
       } catch (_) {
         // Older Apps Script deployments may not expose getCompleteReports.
+      }
       }
 
       dynamic safe(Future<dynamic> Function() request) async {
