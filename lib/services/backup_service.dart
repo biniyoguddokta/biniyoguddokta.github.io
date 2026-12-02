@@ -7,6 +7,8 @@ import 'package:share_plus/share_plus.dart';
 import 'api_service.dart';
 import 'audit_log_service.dart';
 import 'reminder_service.dart';
+import 'stock_service.dart';
+import 'loss_project_service.dart';
 
 class BackupInspection {
   final Map<String, dynamic> document;
@@ -26,15 +28,29 @@ class BackupService {
       ApiService.getInvestments(), ApiService.getMeetings(),
       ApiService.getConstitution(), ApiService.getLateFees(),
       ApiService.getInstallmentData(),
+      StockService.loadAll(forceRefresh: true),
+      LossProjectService.load(),
     ]);
-    const names = ['members', 'transactions', 'investments', 'meetings', 'constitution', 'lateFees', 'installments'];
+    const names = ['members', 'transactions', 'investments', 'meetings', 'constitution', 'lateFees', 'installments', 'stock', 'lossProjects'];
     final remote = <String, dynamic>{};
     for (var i = 0; i < responses.length; i++) {
       final value = responses[i];
       if (value is Map && value.containsKey('error')) {
         throw StateError('${names[i]} ডেটা পাওয়া যায়নি: ${value['error']}');
       }
-      remote[names[i]] = value;
+      if (names[i] == 'stock' && value is StockData) {
+        remote['stock'] = {
+          'items': value.items.map((e) => e.toJson()).toList(),
+          'transactions': value.transactions.map((e) => e.toJson()).toList(),
+          'payments': value.payments.map((e) => e.toJson()).toList(),
+          'expenses': value.expenses.map((e) => e.toJson()).toList(),
+          'locations': value.locations.map((e) => e.toJson()).toList(),
+          'parties': value.parties.map((e) => e.toJson()).toList(),
+          'movements': value.movements.map((e) => e.toJson()).toList(),
+          'adjustments': value.adjustments.map((e) => e.toJson()).toList(),
+          'reservations': value.reservations.map((e) => e.toJson()).toList(),
+        };
+      } else { remote[names[i]] = value; }
     }
 
     final prefs = await SharedPreferences.getInstance();
