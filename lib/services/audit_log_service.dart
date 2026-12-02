@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 /// Device-local activity history. This is useful for operational review but is
 /// not a tamper-proof/server-authoritative financial audit trail.
@@ -29,6 +32,10 @@ class AuditLogService {
       await prefs.setString(_key, jsonEncode(entries));
       // Keep the legacy key readable for older screens/exports.
       await prefs.setStringList('local_audit', entries.map((e) => '${e['at']} • ${e['actor']} • ${e['action']} • ${e['details']}').toList());
+      if (Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null) {
+        final id = '${DateTime.now().microsecondsSinceEpoch}_${action.hashCode}';
+        await FirebaseFirestore.instance.collection('audit_logs').doc(id).set({...entries.first, 'createdAt': FieldValue.serverTimestamp()});
+      }
     } catch (_) {
       // Logging must never prevent a user operation from completing.
     }
