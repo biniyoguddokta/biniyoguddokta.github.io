@@ -36,16 +36,10 @@ class FirebaseMigrationService {
     'legacy_installment_data_expenses',
     'legacy_installment_data_linkedMembers',
     'legacy_installment_data_members',
-    'legacy_stock_items',
-    'legacy_stock_transactions',
-    'legacy_stock_payments',
-    'legacy_stock_expenses',
-    'legacy_stock_locations',
-    'legacy_stock_parties',
-    'legacy_stock_movements',
-    'legacy_stock_adjustments',
-    'legacy_stock_auditLogs',
-    'legacy_stock_reservations',
+    'legacy_stock_items', 'legacy_stock_transactions', 'legacy_stock_payments',
+    'legacy_stock_expenses', 'legacy_stock_locations', 'legacy_stock_parties',
+    'legacy_stock_movements', 'legacy_stock_adjustments',
+    'legacy_stock_auditLogs', 'legacy_stock_reservations',
   ];
 
   // ---------------- ADMIN CHECK ----------------
@@ -125,8 +119,19 @@ class FirebaseMigrationService {
           data,
           SetOptions(merge: true),
         );
-
         pending++;
+        // A sanitized public member copy is used by the app. PIN remains only
+        // in the protected legacy snapshot / existing authentication source.
+        if (entry.key == 'members') {
+          final publicMember = Map<String, dynamic>.from(row)
+            ..remove('pin')..remove('PIN')..remove('Pin');
+          batch.set(_firestore.collection('members').doc(docId), {
+            ...publicMember,
+            '_migrationSource': 'google_sheets',
+            '_migrationImportedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+          pending++;
+        }
         written++;
 
         if (pending >= 400) {
@@ -297,6 +302,7 @@ class FirebaseMigrationService {
 
   Future<Map<String, List<Map<String, dynamic>>>>
       _loadLegacySources() async {
+    return ApiService.withLegacyBackend(() async {
     final result = <String, List<Map<String, dynamic>>>{};
 
     await _add(
@@ -341,25 +347,20 @@ class FirebaseMigrationService {
       ApiService.getInstallmentData(),
     );
 
-    // Stock module: read the existing Apps Script snapshot and stage it in
-    // separate legacy_stock_* collections. Live StockService remains on
-    // Apps Script until a separately tested cutover is approved.
-    final stock = await StockService.loadAll(forceRefresh: true);
+    final stock = await StockService.loadLegacyForMigration();
     result['stock_items'] = stock.items.map((e) => e.toJson()).toList();
-    result['stock_transactions'] =
-        stock.transactions.map((e) => e.toJson()).toList();
+    result['stock_transactions'] = stock.transactions.map((e) => e.toJson()).toList();
     result['stock_payments'] = stock.payments.map((e) => e.toJson()).toList();
     result['stock_expenses'] = stock.expenses.map((e) => e.toJson()).toList();
     result['stock_locations'] = stock.locations.map((e) => e.toJson()).toList();
     result['stock_parties'] = stock.parties.map((e) => e.toJson()).toList();
     result['stock_movements'] = stock.movements.map((e) => e.toJson()).toList();
-    result['stock_adjustments'] =
-        stock.adjustments.map((e) => e.toJson()).toList();
+    result['stock_adjustments'] = stock.adjustments.map((e) => e.toJson()).toList();
     result['stock_auditLogs'] = stock.auditLogs.map((e) => e.toJson()).toList();
-    result['stock_reservations'] =
-        stock.reservations.map((e) => e.toJson()).toList();
-
+    result['stock_reservations'] = stock.reservations.map((e) => e.toJson()).toList();
     return result;
+  
+    });
   }
 
   // ---------------- NORMALIZE SOURCE DATA ----------------
@@ -501,7 +502,7 @@ class FirebaseMigrationService {
         row['ProductID'] ??
         row['ProductId'] ??
         row['ExpenseID'] ??
-        row['RowIndex'];
+        row['RowIndex'] ?? row['id'] ?? row['productId'] ?? row['transactionId'];
 
     final raw = preferred?.toString().trim();
 
