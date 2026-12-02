@@ -1,6 +1,7 @@
 
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../services/firebase_migration_service.dart';
@@ -36,8 +37,63 @@ class _FirebaseLegacyAdminScreenState
   }
 
   Future<void> _refresh() async {
+    if (_saving) return;
+
     setState(_loadRecords);
     await _recordsFuture;
+  }
+
+  // Firestore-এর বিশেষ Data JSON-এ রূপান্তর
+  dynamic _toJsonSafe(dynamic value) {
+    if (value is Timestamp) {
+      return {
+        '__firestore_type': 'timestamp',
+        'millisecondsSinceEpoch':
+            value.millisecondsSinceEpoch,
+      };
+    }
+
+    if (value is GeoPoint) {
+      return {
+        '__firestore_type': 'geopoint',
+        'latitude': value.latitude,
+        'longitude': value.longitude,
+      };
+    }
+
+    if (value is DocumentReference) {
+      return {
+        '__firestore_type': 'documentReference',
+        'path': value.path,
+      };
+    }
+
+    if (value is DateTime) {
+      return {
+        '__firestore_type': 'dateTime',
+        'value': value.toIso8601String(),
+      };
+    }
+
+    if (value is Map) {
+      return value.map(
+        (key, item) => MapEntry(
+          key.toString(),
+          _toJsonSafe(item),
+        ),
+      );
+    }
+
+    if (value is List) {
+      return value.map(_toJsonSafe).toList();
+    }
+
+    return value;
+  }
+
+  String _formatJson(Map<String, dynamic> data) {
+    return const JsonEncoder.withIndent('  ')
+        .convert(_toJsonSafe(data));
   }
 
   Future<void> _editRecord(
@@ -52,8 +108,7 @@ class _FirebaseLegacyAdminScreenState
     );
 
     final controller = TextEditingController(
-      text: const JsonEncoder.withIndent('  ')
-          .convert(data),
+      text: _formatJson(data),
     );
 
     final confirmed = await showDialog<bool>(
@@ -121,6 +176,7 @@ class _FirebaseLegacyAdminScreenState
       );
     } finally {
       controller.dispose();
+
       if (mounted) {
         setState(() => _saving = false);
       }
@@ -219,7 +275,7 @@ class _FirebaseLegacyAdminScreenState
               items: FirebaseMigrationService
                   .legacyCollections
                   .map(
-                    (name) => DropdownMenuItem(
+                    (name) => DropdownMenuItem<String>(
                       value: name,
                       child: Text(name),
                     ),
@@ -304,7 +360,7 @@ class _FirebaseLegacyAdminScreenState
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            jsonEncode(data),
+                            _formatJson(data),
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -345,8 +401,7 @@ class _FirebaseLegacyAdminScreenState
           const Padding(
             padding: EdgeInsets.all(10),
             child: Text(
-              'শুধু অনুমোদিত legacy_ Collection-এর '
-              'সর্বোচ্চ ৫০০টি রেকর্ড দেখানো হয়।',
+              'একবারে সর্বোচ্চ ৫০০টি রেকর্ড দেখানো হয়।',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.grey,
