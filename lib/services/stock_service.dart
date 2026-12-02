@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/stock_model.dart';
 import 'api_service.dart';
+import 'firestore_backend_service.dart';
 
 /// Google Sheets / Apps Script bridge for the Stock module.
 ///
@@ -142,7 +143,10 @@ class StockService {
     return result;
   }
 
-  static Future<Map<String, dynamic>> _get(String action) async {
+  static Future<Map<String, dynamic>> _get(String action, {bool forceLegacy = false}) async {
+    if (!forceLegacy && FirestoreBackendService.isReady && action == _getAction) {
+      return FirestoreBackendService.stockGetData();
+    }
     final token = await _requireToken();
     try {
       final response = await http
@@ -164,6 +168,11 @@ class StockService {
     String action,
     Map<String, dynamic> payload,
   ) async {
+    if (FirestoreBackendService.isReady) {
+      final result = await FirestoreBackendService.stockPost(action, payload);
+      clearCache();
+      return result;
+    }
     final token = await _requireToken();
     final body = Map<String, dynamic>.from(payload)..['token'] = token;
     try {
@@ -219,8 +228,11 @@ class StockService {
     }
   }
 
-  static Future<StockData> _loadAllFromServer() async {
-    final response = await _get(_getAction);
+  /// Reads the old Apps Script stock snapshot for the one-time migration only.
+  static Future<StockData> loadLegacyForMigration() => _loadAllFromServer(forceLegacy: true);
+
+  static Future<StockData> _loadAllFromServer({bool forceLegacy = false}) async {
+    final response = await _get(_getAction, forceLegacy: forceLegacy);
     final data = _dataMap(response);
     return StockData(
       items: _list(data, 'items')
