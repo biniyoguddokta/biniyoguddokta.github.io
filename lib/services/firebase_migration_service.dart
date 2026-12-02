@@ -16,10 +16,54 @@ class FirebaseMigrationService {
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
 
-  // Firebase Authentication-এ যাচাইকৃত Admin UID
   static const Set<String> _adminUids = {
     'somiti_1400875900',
   };
+
+  // Firestore-এ ব্যবহৃত অনুমোদিত Collection
+  static const List<String> legacyCollections = [
+    'legacy_members',
+    'legacy_transactions',
+    'legacy_investments',
+    'legacy_meetings',
+    'legacy_constitution',
+    'legacy_late_fees',
+    'legacy_installment_data',
+    'legacy_installment_data_contracts',
+    'legacy_installment_data_payments',
+    'legacy_installment_data_products',
+    'legacy_installment_data_expenses',
+    'legacy_installment_data_linkedMembers',
+    'legacy_installment_data_members',
+  ];
+
+  // ---------------- ADMIN CHECK ----------------
+
+  Future<void> _requireAdmin() async {
+    final user = _auth.currentUser;
+
+    if (user == null) {
+      throw StateError(
+        'প্রথমে Firebase account দিয়ে লগইন করুন।',
+      );
+    }
+
+    if (!_adminUids.contains(user.uid)) {
+      throw StateError(
+        'অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin এই কাজ করতে পারবেন।',
+      );
+    }
+
+    await user.getIdToken(true);
+  }
+
+  void _validateCollection(String collection) {
+    if (!legacyCollections.contains(collection)) {
+      throw ArgumentError(
+        'এই Collection ব্যবহারের অনুমতি নেই।',
+      );
+    }
+  }
 
   // ---------------- PREVIEW ----------------
 
@@ -42,7 +86,12 @@ class FirebaseMigrationService {
     final counts = <String, int>{};
 
     for (final entry in sources.entries) {
-      final collection = _firestore.collection('legacy_${entry.key}');
+      final collectionName = 'legacy_${entry.key}';
+
+      _validateCollection(collectionName);
+
+      final collection =
+          _firestore.collection(collectionName);
 
       var batch = _firestore.batch();
       var pending = 0;
@@ -56,7 +105,8 @@ class FirebaseMigrationService {
           ...row,
           '_migrationSource': 'google_sheets',
           '_migrationCollection': entry.key,
-          '_migrationImportedAt': FieldValue.serverTimestamp(),
+          '_migrationImportedAt':
+              FieldValue.serverTimestamp(),
         };
 
         batch.set(
@@ -68,8 +118,9 @@ class FirebaseMigrationService {
         pending++;
         written++;
 
-        if (pending == 400) {
+        if (pending >= 400) {
           await batch.commit();
+
           batch = _firestore.batch();
           pending = 0;
         }
@@ -85,24 +136,150 @@ class FirebaseMigrationService {
     return counts;
   }
 
-  // ---------------- ADMIN CHECK ----------------
+  // ---------------- ADMIN: LIST RECORDS ----------------
 
-  Future<void> _requireAdmin() async {
-    final user = _auth.currentUser;
+  Future<List<Map<String, dynamic>>> getLegacyRecords(
+    String collectionName,
+  ) async {
+    await _requireAdmin();
+    _validateCollection(collectionName);
 
-    if (user == null) {
-      throw StateError(
-        'প্রথমে Firebase account দিয়ে লগইন করুন।',
+    final snapshot = await _firestore
+        .collection(collectionName)
+        .limit(500)
+        .get();
+
+    return snapshot.docs.map((doc) {
+      return <String, dynamic>{
+        'id': doc.id,
+        'data': doc.data(),
+      };
+    }).toList();
+  }
+
+  // ---------------- ADMIN: UPDATE RECORD ----------------
+
+  Future<void> updateLegacyRecord(
+    String collectionName,
+    String documentId,
+    String jsonText,
+  ) async {
+    await _requireAdmin();
+    _validateCollection(collectionName);
+
+    dynamic decoded;
+
+    try {
+      decoded = jsonDecode(jsonText);
+    } catch (_) {
+      throw const FormatException(
+        'সঠিক JSON দিন।',
       );
     }
 
-    if (!_adminUids.contains(user.uid)) {
-      throw StateError(
-        'অনুমতি নেই: শুধুমাত্র অনুমোদিত Admin Migration করতে পারবেন।',
+    if (decoded is! Map) {
+      throw const FormatException(
+        'রেকর্ডের তথ্য JSON Object হতে হবে।',
       );
     }
 
-    await user.getIdToken(true);
+    final data = _restoreFirestoreValues(
+      Map<String, dynamic>.from(decoded),
+    ) as Map<String, dynamic>;
+
+    final reference = _firestore
+        .collection(collectionName)
+        .doc(documentId);
+
+    final existing = await reference.get();
+
+    if (!existing.exists) {
+      throw StateError(
+        'রেকর্ডটি Firestore-এ পাওয়া যায়নি।',
+      );
+    }
+
+    await reference.set(data);
+  }
+
+  // ---------------- ADMIN: DELETE RECORD ----------------
+
+  Future<void> deleteLegacyRecord(
+    String collectionName,
+    String documentId,
+  ) async {
+    await _requireAdmin();
+    _validateCollection(collectionName);
+
+    final reference = _firestore
+        .collection(collectionName)
+        .doc(documentId);
+
+    final existing = await reference.get();
+
+    if (!existing.exists) {
+      throw StateError(
+        'রেকর্ডটি Firestore-এ পাওয়া যায়নি।',
+      );
+    }
+
+    await reference.delete();
+  }
+
+  // ---------------- RESTORE JSON VALUES ----------------
+
+  dynamic _restoreFirestoreValues(dynamic value) {
+    if (value is List) {
+      return value
+          .map(_restoreFirestoreValues)
+          .toList();
+    }
+
+    if (value is Map) {
+      final map = Map<String, dynamic>.from(value);
+
+      final type = map['__firestore_type'];
+
+      if (type == 'timestamp') {
+        return Timestamp.fromMillisecondsSinceEpoch(
+          (map['millisecondsSinceEpoch'] as num).toInt(),
+        );
+      }
+
+      if (type == 'geopoint') {
+        return GeoPoint(
+          (map['latitude'] as num).toDouble(),
+          (map['longitude'] as num).toDouble(),
+        );
+      }
+
+      if (type == 'documentReference') {
+        final path = map['path']?.toString();
+
+        if (path == null || path.isEmpty) {
+          throw const FormatException(
+            'Document Reference path পাওয়া যায়নি।',
+          );
+        }
+
+        return _firestore.doc(path);
+      }
+
+      if (type == 'dateTime') {
+        return DateTime.parse(
+          map['value'].toString(),
+        );
+      }
+
+      return map.map(
+        (key, item) => MapEntry(
+          key,
+          _restoreFirestoreValues(item),
+        ),
+      );
+    }
+
+    return value;
   }
 
   // ---------------- LOAD GOOGLE SHEETS DATA ----------------
@@ -176,7 +353,7 @@ class FirebaseMigrationService {
       var rows = value
           .whereType<Map>()
           .map((row) => Map<String, dynamic>.from(row))
-          .toList(growable: false);
+          .toList();
 
       if (_isProductCollection(name)) {
         rows = _deduplicateProducts(rows);
@@ -192,7 +369,7 @@ class FirebaseMigrationService {
           var rows = (entry.value as List)
               .whereType<Map>()
               .map((row) => Map<String, dynamic>.from(row))
-              .toList(growable: false);
+              .toList();
 
           final collectionName = '${name}_${entry.key}';
 
@@ -231,8 +408,6 @@ class FirebaseMigrationService {
     for (final row in rows) {
       final productId = _getProductId(row);
 
-      // ID থাকলে ID দিয়ে duplicate পরীক্ষা।
-      // ID না থাকলে row-এর সম্পূর্ণ content দিয়ে পরীক্ষা।
       final identity = productId != null
           ? 'product_id:$productId'
           : 'product_data:${_canonicalRow(row)}';
@@ -265,20 +440,16 @@ class FirebaseMigrationService {
     return null;
   }
 
-  // Map-এর key সাজিয়ে একই রেকর্ডের তুলনা করা।
-  // Spreadsheet-এর RowIndex/RowNumber পার্থক্য উপেক্ষা করা হয়।
   String _canonicalRow(Map<String, dynamic> row) {
     final normalized = <String, dynamic>{};
 
-    final keys = row.keys
-        .where((key) {
-          final lower = key.toLowerCase();
+    final keys = row.keys.where((key) {
+      final lower = key.toLowerCase();
 
-          return lower != 'rowindex' &&
-              lower != 'rownumber' &&
-              lower != 'sheetrow';
-        })
-        .toList()
+      return lower != 'rowindex' &&
+          lower != 'rownumber' &&
+          lower != 'sheetrow';
+    }).toList()
       ..sort();
 
     for (final key in keys) {
