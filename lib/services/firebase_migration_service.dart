@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'api_service.dart';
+import 'stock_service.dart';
 
 class FirebaseMigrationService {
   FirebaseMigrationService({
@@ -35,6 +36,16 @@ class FirebaseMigrationService {
     'legacy_installment_data_expenses',
     'legacy_installment_data_linkedMembers',
     'legacy_installment_data_members',
+    'legacy_stock_items',
+    'legacy_stock_transactions',
+    'legacy_stock_payments',
+    'legacy_stock_expenses',
+    'legacy_stock_locations',
+    'legacy_stock_parties',
+    'legacy_stock_movements',
+    'legacy_stock_adjustments',
+    'legacy_stock_auditLogs',
+    'legacy_stock_reservations',
   ];
 
   // ---------------- ADMIN CHECK ----------------
@@ -329,6 +340,24 @@ class FirebaseMigrationService {
       'installment_data',
       ApiService.getInstallmentData(),
     );
+
+    // Stock module: read the existing Apps Script snapshot and stage it in
+    // separate legacy_stock_* collections. Live StockService remains on
+    // Apps Script until a separately tested cutover is approved.
+    final stock = await StockService.loadAll(forceRefresh: true);
+    result['stock_items'] = stock.items.map((e) => e.toJson()).toList();
+    result['stock_transactions'] =
+        stock.transactions.map((e) => e.toJson()).toList();
+    result['stock_payments'] = stock.payments.map((e) => e.toJson()).toList();
+    result['stock_expenses'] = stock.expenses.map((e) => e.toJson()).toList();
+    result['stock_locations'] = stock.locations.map((e) => e.toJson()).toList();
+    result['stock_parties'] = stock.parties.map((e) => e.toJson()).toList();
+    result['stock_movements'] = stock.movements.map((e) => e.toJson()).toList();
+    result['stock_adjustments'] =
+        stock.adjustments.map((e) => e.toJson()).toList();
+    result['stock_auditLogs'] = stock.auditLogs.map((e) => e.toJson()).toList();
+    result['stock_reservations'] =
+        stock.reservations.map((e) => e.toJson()).toList();
 
     return result;
   }
