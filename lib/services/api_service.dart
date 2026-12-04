@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'firestore_backend_service.dart';
 
+import 'firestore_backend_service.dart';
 import 'audit_log_service.dart';
 
 class ApiService {
@@ -14,17 +14,9 @@ class ApiService {
   static int _cacheGeneration = 0;
   static bool _forceLegacyBackend = false;
 
-  static Future<T> withLegacyBackend<T>(Future<T> Function() task) async {
-    clearCache();
-    _forceLegacyBackend = true;
-    try { return await task(); } finally { _forceLegacyBackend = false; clearCache(); }
-  }
-
-  // Google Apps Script URL
   static const String baseUrl =
       'https://script.google.com/macros/s/AKfycby8WDNL-Mvy34P04vw_zbkexLjE8OjqDIXVlP7HYS6Bq6R_v8SEqhLPx3sL0Q89YdvetQ/exec';
 
-  // Cloudflare Firebase Authentication Worker
   static const String firebaseWorkerUrl =
       'https://biniyoguddokta-firebase-auth.realmirazx2.workers.dev/';
 
@@ -38,17 +30,26 @@ class ApiService {
     _pendingGets.clear();
   }
 
-  // POST using a CORS-safelisted content type.
+  // শুধু Legacy Migration-এর প্রয়োজনে Google Sheets ব্যবহার হবে।
+  static Future<T> withLegacyBackend<T>(
+    Future<T> Function() task,
+  ) async {
+    clearCache();
+    _forceLegacyBackend = true;
+    try {
+      return await task();
+    } finally {
+      _forceLegacyBackend = false;
+      clearCache();
+    }
+  }
+
   static Future<http.Response> _postAppsScript(
     Uri uri,
     Map<String, String> headers,
     String body,
-  ) async {
-    return http.post(
-      uri,
-      headers: headers,
-      body: body,
-    );
+  ) {
+    return http.post(uri, headers: headers, body: body);
   }
 
   // ---------------- Authentication ----------------
@@ -58,14 +59,13 @@ class ApiService {
     required String pin,
   }) async {
     try {
-      // 1. Login through Cloudflare Worker
       final response = await http.post(
         Uri.parse(firebaseWorkerUrl),
         headers: {
           'Content-Type': 'application/json',
         },
         body: jsonEncode({
-          'phone': phone,
+          'phone': phone.trim(),
           'pin': pin,
         }),
       );
@@ -73,8 +73,7 @@ class ApiService {
       if (response.statusCode != 200) {
         return {
           'status': 'error',
-          'message':
-              'Authentication Server Error: ${response.statusCode}',
+          'message': 'Authentication Server Error: ${response.statusCode}',
         };
       }
 
@@ -90,77 +89,67 @@ class ApiService {
       if (decoded['status'] != 'success') {
         return {
           'status': 'error',
-          'message':
-              decoded['message']?.toString() ?? 'লগইন ব্যর্থ হয়েছে।',
+          'message': decoded['message']?.toString() ?? 'লগইন ব্যর্থ হয়েছে।',
         };
       }
 
-      final firebaseCustomToken =
+      final customToken =
           (decoded['firebaseCustomToken'] ?? '').toString();
 
-      final appsScriptToken =
-          (decoded['token'] ?? '').toString();
-
-      if (firebaseCustomToken.isEmpty ||
-          appsScriptToken.isEmpty) {
+      if (customToken.isEmpty) {
         return {
           'status': 'error',
-          'message': 'Authentication Token পাওয়া যায়নি।',
+          'message': 'Firebase Authentication Token পাওয়া যায়নি।',
         };
       }
 
-      // 2. Sign in to Firebase Authentication
-      final userCredential =
-          await FirebaseAuth.instance.signInWithCustomToken(
-        firebaseCustomToken,
-      );
+      final credential =
+          await FirebaseAuth.instance.signInWithCustomToken(customToken);
 
-      if (userCredential.user == null) {
+      final firebaseUser = credential.user;
+
+      if (firebaseUser == null) {
         return {
           'status': 'error',
           'message': 'Firebase Authentication সম্পন্ন হয়নি।',
         };
       }
 
-      // 3. Save Google Apps Script session
-      final user = Map<String, dynamic>.from(
-        decoded['user'] as Map,
-      );
+      final userData = decoded['user'] is Map
+          ? Map<String, dynamic>.from(decoded['user'] as Map)
+          : <String, dynamic>{};
 
       final prefs = await SharedPreferences.getInstance();
 
-      await prefs.setString('authToken', appsScriptToken);
       await prefs.setBool('isLoggedIn', true);
-
       await prefs.setString(
         'userPhone',
-        (user['phone'] ?? phone).toString(),
+        (userData['phone'] ?? phone).toString(),
       );
-
       await prefs.setString(
         'userRole',
-        (user['role'] ?? 'Member').toString(),
+        (userData['role'] ?? 'Member').toString(),
       );
-
       await prefs.setString(
         'userName',
-        (user['name'] ?? 'User').toString(),
+        (userData['name'] ?? 'User').toString(),
       );
+      await prefs.setString('firebaseUid', firebaseUser.uid);
 
-      // Save Firebase UID for reference
-      await prefs.setString(
-        'firebaseUid',
-        userCredential.user!.uid,
-      );
+      // পুরোনো Apps Script session আর ব্যবহার করা হবে না।
+      await prefs.remove('authToken');
 
       clearCache();
 
-      return Map<String, dynamic>.from(decoded);
+      return {
+        ...decoded,
+        'status': 'success',
+        'user': userData,
+      };
     } on FirebaseAuthException catch (e) {
       return {
         'status': 'error',
-        'message':
-            'Firebase Authentication Error: ${e.message ?? e.code}',
+        'message': 'Firebase Authentication Error: ${e.message ?? e.code}',
       };
     } catch (e) {
       return {
@@ -171,7 +160,6 @@ class ApiService {
   }
 
   static Future<void> logout() async {
-    // Sign out from Firebase
     await FirebaseAuth.instance.signOut();
 
     final prefs = await SharedPreferences.getInstance();
@@ -199,12 +187,9 @@ class ApiService {
     }
 
     final pending = _pendingGets[action];
+    if (pending != null) return pending;
 
-    if (pending != null) {
-      return pending;
-    }
-
-    final requestGeneration = _cacheGeneration;
+    final generation = _cacheGeneration;
     final request = _fetchData(action);
 
     _pendingGets[action] = request;
@@ -212,7 +197,7 @@ class ApiService {
     try {
       final result = await request;
 
-      if (requestGeneration == _cacheGeneration &&
+      if (generation == _cacheGeneration &&
           !(result is Map && result['status'] == 'error')) {
         _getCache[action] = result;
       }
@@ -226,17 +211,33 @@ class ApiService {
   }
 
   static Future<dynamic> _fetchData(String action) async {
-    if (FirestoreBackendService.isReady && !_forceLegacyBackend) {
-      try { return await FirestoreBackendService.get(action); }
-      catch (e) { return {'status': 'error', 'message': 'Firestore read failed: $e'}; }
+    // স্বাভাবিক অ্যাপ: Firestore
+    if (!_forceLegacyBackend) {
+      if (!FirestoreBackendService.isReady) {
+        return {
+          'status': 'error',
+          'message': 'Firebase লগইন সেশন পাওয়া যায়নি। আবার লগইন করুন।',
+        };
+      }
+
+      try {
+        return await FirestoreBackendService.get(action);
+      } catch (e) {
+        return {
+          'status': 'error',
+          'message': 'Firestore read failed: $e',
+        };
+      }
     }
+
+    // কেবল Legacy Migration: Google Sheets
     try {
       final token = await _token();
 
       if (token == null || token.isEmpty) {
         return {
           'status': 'error',
-          'message': 'লগইন সেশন নেই। আবার লগইন করুন।',
+          'message': 'Legacy Migration-এর জন্য Apps Script token নেই।',
         };
       }
 
@@ -253,31 +254,31 @@ class ApiService {
           response.body.contains('<html>')) {
         return {
           'status': 'error',
-          'message': 'Apps Script Web App access/deployment সমস্যা।',
+          'message': 'Apps Script access/deployment সমস্যা।',
         };
       }
 
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-
-        if (decoded is Map && decoded['status'] == 'error') {
-          return {
-            'status': 'error',
-            'message': decoded['message'] ?? 'Request rejected',
-          };
-        }
-
-        return decoded;
+      if (response.statusCode != 200) {
+        return {
+          'status': 'error',
+          'message': 'Server Error: ${response.statusCode}',
+        };
       }
 
-      return {
-        'status': 'error',
-        'message': 'Server Error: ${response.statusCode}',
-      };
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is Map && decoded['status'] == 'error') {
+        return {
+          'status': 'error',
+          'message': decoded['message'] ?? 'Request rejected',
+        };
+      }
+
+      return decoded;
     } catch (e) {
       return {
         'status': 'error',
-        'message': 'Internet/API Issue: $e',
+        'message': 'Legacy API Issue: $e',
       };
     }
   }
@@ -288,25 +289,63 @@ class ApiService {
     String action,
     Map<String, dynamic> body,
   ) async {
-    const authMirrorActions = {'addMember', 'updateRole'};
-    if (FirestoreBackendService.isReady && !_forceLegacyBackend && !authMirrorActions.contains(action)) {
+    // স্বাভাবিক অ্যাপ: Firestore
+    if (!_forceLegacyBackend) {
+      if (!FirestoreBackendService.isReady) {
+        return {
+          'status': 'error',
+          'message': 'Firebase লগইন সেশন পাওয়া যায়নি।',
+        };
+      }
+
+      // PIN পরিবর্তন Worker-এর আলাদা নিরাপদ API দিয়ে করতে হবে।
+      if (action == 'updatePin') {
+        return {
+          'status': 'error',
+          'message': 'PIN পরিবর্তনের Firebase Worker সংযোগ এখনো সম্পন্ন হয়নি।',
+        };
+      }
+
       try {
         final result = await FirestoreBackendService.post(action, body);
-        clearCache();
-        await AuditLogService.record(action: action, details: 'Firestore operation completed');
+
+        if (result['status'] == 'success') {
+          clearCache();
+          await AuditLogService.record(
+            action: action,
+            details: 'Firestore operation completed',
+          );
+        } else {
+          await AuditLogService.record(
+            action: action,
+            details: result['message']?.toString() ?? 'Firestore operation failed',
+            status: 'error',
+          );
+        }
+
         return result;
       } catch (e) {
-        await AuditLogService.record(action: action, details: 'Firestore error: $e', status: 'error');
-        return {'status': 'error', 'message': e.toString()};
+        await AuditLogService.record(
+          action: action,
+          details: 'Firestore error: $e',
+          status: 'error',
+        );
+
+        return {
+          'status': 'error',
+          'message': 'Firestore operation failed: $e',
+        };
       }
     }
+
+    // কেবল Legacy Migration: Google Sheets
     try {
       final token = await _token();
 
       if (token == null || token.isEmpty) {
         return {
           'status': 'error',
-          'message': 'লগইন সেশন নেই। আবার লগইন করুন।',
+          'message': 'Legacy Migration-এর জন্য Apps Script token নেই।',
         };
       }
 
@@ -325,12 +364,6 @@ class ApiService {
 
       if (response.body.contains('<!DOCTYPE html>') ||
           response.body.contains('<html>')) {
-        await AuditLogService.record(
-          action: action,
-          details: 'Apps Script HTML/permission response',
-          status: 'error',
-        );
-
         return {
           'status': 'error',
           'message': 'Apps Script access/deployment সমস্যা।',
@@ -338,12 +371,6 @@ class ApiService {
       }
 
       if (response.statusCode != 200) {
-        await AuditLogService.record(
-          action: action,
-          details: 'HTTP ${response.statusCode}',
-          status: 'error',
-        );
-
         return {
           'status': 'error',
           'message': 'Server Error: ${response.statusCode}',
@@ -361,41 +388,15 @@ class ApiService {
 
       final result = Map<String, dynamic>.from(decoded);
 
-      if (result['status'] == 'success' && FirestoreBackendService.isReady && authMirrorActions.contains(action)) {
-        try { await FirestoreBackendService.post(action, body); }
-        catch (syncError) {
-          await AuditLogService.record(action: action, details: 'Apps Script succeeded but Firestore mirror failed: $syncError', status: 'error');
-          return {'status':'error','message':'Google Sheets-এ সংরক্ষিত হয়েছে, কিন্তু Firestore sync ব্যর্থ: $syncError'};
-        }
-      }
-
       if (result['status'] == 'success') {
         clearCache();
-
-        await AuditLogService.record(
-          action: action,
-          details: 'Google Sheets API operation completed',
-        );
-      } else {
-        await AuditLogService.record(
-          action: action,
-          details:
-              result['message']?.toString() ?? 'Request rejected',
-          status: 'error',
-        );
       }
 
       return result;
     } catch (e) {
-      await AuditLogService.record(
-        action: action,
-        details: 'Network/API exception: $e',
-        status: 'error',
-      );
-
       return {
         'status': 'error',
-        'message': 'Internet/API Issue: $e',
+        'message': 'Legacy API Issue: $e',
       };
     }
   }
