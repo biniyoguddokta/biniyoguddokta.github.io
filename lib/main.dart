@@ -1,9 +1,3 @@
-
-**ফাইল ২ — `lib/main.dart`**
-
-এতে অ্যাপ চালুর সময় SharedPreferences-এর পুরোনো `isLoggedIn` মান নয়, Firebase Auth-এর প্রকৃত Login Session যাচাই হবে।
-
-```dart
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,10 +29,9 @@ Future<void> main() async {
   try {
     final prefs = await SharedPreferences.getInstance();
 
-    themeNotifier.value =
-        (prefs.getBool('isDarkMode') ?? false)
-            ? ThemeMode.dark
-            : ThemeMode.light;
+    themeNotifier.value = (prefs.getBool('isDarkMode') ?? false)
+        ? ThemeMode.dark
+        : ThemeMode.light;
 
     localeNotifier.value = Locale(
       prefs.getString('app_language') == 'en' ? 'en' : 'bn',
@@ -99,15 +92,16 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkLoginStatus() async {
-    final firebaseUser = FirebaseAuth.instance.currentUser;
-    final loggedIn = firebaseUser != null;
+    final loggedIn = FirebaseAuth.instance.currentUser != null;
 
     if (!loggedIn) {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('isLoggedIn');
         await prefs.remove('authToken');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Session cleanup skipped: $e');
+      }
     }
 
     if (!mounted) return;
