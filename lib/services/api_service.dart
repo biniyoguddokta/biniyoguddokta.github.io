@@ -36,6 +36,7 @@ class ApiService {
   ) async {
     clearCache();
     _forceLegacyBackend = true;
+
     try {
       return await task();
     } finally {
@@ -65,31 +66,33 @@ class ApiService {
           'Content-Type': 'application/json',
         },
         body: jsonEncode({
+          'action': 'login',
           'phone': phone.trim(),
           'pin': pin,
         }),
       );
 
-      if (response.statusCode != 200) {
+      Map<String, dynamic> decoded = {};
+
+      try {
+        final result = jsonDecode(response.body);
+
+        if (result is Map) {
+          decoded = Map<String, dynamic>.from(result);
+        }
+      } catch (_) {
         return {
           'status': 'error',
-          'message': 'Authentication Server Error: ${response.statusCode}',
+          'message': 'Authentication সার্ভারের উত্তর সঠিক নয়।',
         };
       }
 
-      final decoded = jsonDecode(response.body);
-
-      if (decoded is! Map<String, dynamic>) {
+      if (response.statusCode != 200 ||
+          decoded['status'] != 'success') {
         return {
           'status': 'error',
-          'message': 'সার্ভারের উত্তর সঠিক নয়।',
-        };
-      }
-
-      if (decoded['status'] != 'success') {
-        return {
-          'status': 'error',
-          'message': decoded['message']?.toString() ?? 'লগইন ব্যর্থ হয়েছে।',
+          'message': decoded['message']?.toString() ??
+              'Authentication Server Error: ${response.statusCode}',
         };
       }
 
@@ -122,21 +125,27 @@ class ApiService {
       final prefs = await SharedPreferences.getInstance();
 
       await prefs.setBool('isLoggedIn', true);
+
       await prefs.setString(
         'userPhone',
         (userData['phone'] ?? phone).toString(),
       );
+
       await prefs.setString(
         'userRole',
         (userData['role'] ?? 'Member').toString(),
       );
+
       await prefs.setString(
         'userName',
         (userData['name'] ?? 'User').toString(),
       );
-      await prefs.setString('firebaseUid', firebaseUser.uid);
 
-      // পুরোনো Apps Script session আর ব্যবহার করা হবে না।
+      await prefs.setString(
+        'firebaseUid',
+        firebaseUser.uid,
+      );
+
       await prefs.remove('authToken');
 
       clearCache();
@@ -149,12 +158,95 @@ class ApiService {
     } on FirebaseAuthException catch (e) {
       return {
         'status': 'error',
-        'message': 'Firebase Authentication Error: ${e.message ?? e.code}',
+        'message':
+            'Firebase Authentication Error: ${e.message ?? e.code}',
       };
     } catch (e) {
       return {
         'status': 'error',
         'message': 'লগইন করা যায়নি: $e',
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> updatePin({
+    required String phone,
+    required String newPin,
+  }) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+
+      if (user == null) {
+        return {
+          'status': 'error',
+          'message': 'PIN পরিবর্তনের আগে লগইন করুন।',
+        };
+      }
+
+      final idToken = await user.getIdToken(true);
+
+      if (idToken == null || idToken.isEmpty) {
+        return {
+          'status': 'error',
+          'message': 'Firebase নিরাপত্তা Token পাওয়া যায়নি।',
+        };
+      }
+
+      final response = await http.post(
+        Uri.parse(firebaseWorkerUrl),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'action': 'updatePin',
+          'phone': phone.trim(),
+          'newPin': newPin,
+          'idToken': idToken,
+        }),
+      );
+
+      Map<String, dynamic> decoded = {};
+
+      try {
+        final result = jsonDecode(response.body);
+
+        if (result is Map) {
+          decoded = Map<String, dynamic>.from(result);
+        }
+      } catch (_) {
+        return {
+          'status': 'error',
+          'message': 'PIN সার্ভারের উত্তর সঠিক নয়।',
+        };
+      }
+
+      if (response.statusCode != 200 ||
+          decoded['status'] != 'success') {
+        return {
+          'status': 'error',
+          'message': decoded['message']?.toString() ??
+              'PIN পরিবর্তন ব্যর্থ হয়েছে।',
+        };
+      }
+
+      clearCache();
+
+      await AuditLogService.record(
+        action: 'updatePin',
+        details: 'User PIN changed successfully',
+      );
+
+      return decoded;
+    } on FirebaseAuthException catch (e) {
+      return {
+        'status': 'error',
+        'message':
+            'Firebase Authentication Error: ${e.message ?? e.code}',
+      };
+    } catch (e) {
+      return {
+        'status': 'error',
+        'message': 'PIN পরিবর্তন করা যায়নি: $e',
       };
     }
   }
@@ -187,7 +279,10 @@ class ApiService {
     }
 
     final pending = _pendingGets[action];
-    if (pending != null) return pending;
+
+    if (pending != null) {
+      return pending;
+    }
 
     final generation = _cacheGeneration;
     final request = _fetchData(action);
@@ -289,6 +384,14 @@ class ApiService {
     String action,
     Map<String, dynamic> body,
   ) async {
+    // PIN পরিবর্তন Worker-এর নিরাপদ API দিয়ে হবে।
+    if (action == 'updatePin') {
+      return updatePin(
+        phone: (body['phone'] ?? '').toString(),
+        newPin: (body['newPin'] ?? '').toString(),
+      );
+    }
+
     // স্বাভাবিক অ্যাপ: Firestore
     if (!_forceLegacyBackend) {
       if (!FirestoreBackendService.isReady) {
@@ -298,19 +401,12 @@ class ApiService {
         };
       }
 
-      // PIN পরিবর্তন Worker-এর আলাদা নিরাপদ API দিয়ে করতে হবে।
-      if (action == 'updatePin') {
-        return {
-          'status': 'error',
-          'message': 'PIN পরিবর্তনের Firebase Worker সংযোগ এখনো সম্পন্ন হয়নি।',
-        };
-      }
-
       try {
         final result = await FirestoreBackendService.post(action, body);
 
         if (result['status'] == 'success') {
           clearCache();
+
           await AuditLogService.record(
             action: action,
             details: 'Firestore operation completed',
@@ -318,7 +414,8 @@ class ApiService {
         } else {
           await AuditLogService.record(
             action: action,
-            details: result['message']?.toString() ?? 'Firestore operation failed',
+            details: result['message']?.toString() ??
+                'Firestore operation failed',
             status: 'error',
           );
         }
@@ -439,15 +536,6 @@ class ApiService {
       _postData('updateDesignation', {
         'phone': phone,
         'designation': designation,
-      });
-
-  static Future<Map<String, dynamic>> updatePin({
-    required String phone,
-    required String newPin,
-  }) =>
-      _postData('updatePin', {
-        'phone': phone,
-        'newPin': newPin,
       });
 
   static Future<Map<String, dynamic>> updateProfilePic({
