@@ -1,3 +1,4 @@
+// Biniyog Uddokta - Cloudflare GitHub Auto Deploy
 
 const PROJECT_ID = "biniyog-uddokta";
 const COLLECTION = "legacy_members";
