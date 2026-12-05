@@ -10,8 +10,8 @@ class VideoTutorialScreen extends StatefulWidget {
 
 class _VideoTutorialScreenState extends State<VideoTutorialScreen> {
   final List<Map<String, String>> videos = [
-    {"title": "কিভাবে সদস্য যোগ করবেন", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, 
-    {"title": "কিভাবে জমা ও খরচ লিখবেন", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+    {"title": "কিভাবে সদস্য যোগ করবেন", "url": ""},
+    {"title": "কিভাবে জমা ও খরচ লিখবেন", "url": ""},
   ];
 
   @override
