@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -58,15 +59,17 @@ class ApiService {
     required String pin,
   }) async {
     try {
-      final response = await http.post(
-        Uri.parse(firebaseWorkerUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'login',
-          'phone': phone.trim(),
-          'pin': pin,
-        }),
-      );
+      final response = await http
+          .post(
+            Uri.parse(firebaseWorkerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'login',
+              'phone': phone.trim(),
+              'pin': pin.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
 
       Map<String, dynamic> decoded = {};
 
@@ -82,8 +85,8 @@ class ApiService {
         };
       }
 
-      if (response.statusCode != 200 ||
-          decoded['status'] != 'success') {
+      // Worker success:true পাঠায়, status:success নয়।
+      if (response.statusCode != 200 || decoded['success'] != true) {
         return {
           'status': 'error',
           'message': decoded['message']?.toString() ??
@@ -91,8 +94,13 @@ class ApiService {
         };
       }
 
-      final customToken =
-          (decoded['firebaseCustomToken'] ?? '').toString();
+      // Worker customToken অথবা token পাঠাতে পারে।
+      final customToken = (
+        decoded['customToken'] ??
+        decoded['firebaseCustomToken'] ??
+        decoded['token'] ??
+        ''
+      ).toString();
 
       if (customToken.isEmpty) {
         return {
@@ -113,25 +121,36 @@ class ApiService {
         };
       }
 
+      // Worker সরাসরি user fields পাঠায়।
       final userData = decoded['user'] is Map
           ? Map<String, dynamic>.from(decoded['user'] as Map)
-          : <String, dynamic>{};
+          : <String, dynamic>{
+              'uid': decoded['uid'] ?? firebaseUser.uid,
+              'phone': decoded['phone'] ?? phone.trim(),
+              'name': decoded['name'] ?? 'User',
+              'role': decoded['role'] ?? 'member',
+              'isAdmin': decoded['isAdmin'] ?? false,
+            };
 
       final prefs = await SharedPreferences.getInstance();
 
       await prefs.setBool('isLoggedIn', true);
+
       await prefs.setString(
         'userPhone',
         (userData['phone'] ?? phone).toString(),
       );
+
       await prefs.setString(
         'userRole',
-        (userData['role'] ?? 'Member').toString(),
+        (userData['role'] ?? 'member').toString(),
       );
+
       await prefs.setString(
         'userName',
         (userData['name'] ?? 'User').toString(),
       );
+
       await prefs.setString('firebaseUid', firebaseUser.uid);
       await prefs.remove('authToken');
 
@@ -140,6 +159,7 @@ class ApiService {
       return {
         ...decoded,
         'status': 'success',
+        'success': true,
         'user': userData,
       };
     } on FirebaseAuthException catch (e) {
@@ -204,8 +224,7 @@ class ApiService {
         };
       }
 
-      if (response.statusCode != 200 ||
-          decoded['status'] != 'success') {
+      if (response.statusCode != 200 || decoded['success'] != true) {
         return {
           'status': 'error',
           'message':
@@ -220,7 +239,10 @@ class ApiService {
         details: 'User PIN changed successfully',
       );
 
-      return decoded;
+      return {
+        ...decoded,
+        'status': 'success',
+      };
     } on FirebaseAuthException catch (e) {
       return {
         'status': 'error',
@@ -284,11 +306,7 @@ class ApiService {
         };
       }
 
-      // Worker success: true পাঠায়, status: success নয়।
-      final succeeded =
-          response.statusCode == 200 && decoded['success'] == true;
-
-      if (!succeeded) {
+      if (response.statusCode != 200 || decoded['success'] != true) {
         return {
           'status': 'error',
           'message': decoded['message']?.toString() ??
@@ -304,9 +322,8 @@ class ApiService {
       );
 
       return {
+        ...decoded,
         'status': 'success',
-        'message': decoded['message']?.toString() ??
-            'সদস্যের PIN সফলভাবে Reset হয়েছে।',
         'phone': decoded['phone']?.toString() ?? phone.trim(),
         'defaultPin': decoded['defaultPin']?.toString() ?? '1234',
       };
