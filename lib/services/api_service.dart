@@ -54,6 +54,19 @@ class ApiService {
 
   // ---------------- Authentication ----------------
 
+  static String _normalizeRole(dynamic role, {dynamic isAdmin}) {
+    final normalized = role?.toString().trim().toLowerCase() ?? '';
+
+    if (normalized == 'admin' ||
+        normalized == 'administrator' ||
+        isAdmin == true ||
+        isAdmin?.toString().toLowerCase() == 'true') {
+      return 'Admin';
+    }
+
+    return 'Member';
+  }
+
   static Future<Map<String, dynamic>> login({
     required String phone,
     required String pin,
@@ -85,7 +98,6 @@ class ApiService {
         };
       }
 
-      // Worker success:true পাঠায়, status:success নয়।
       if (response.statusCode != 200 || decoded['success'] != true) {
         return {
           'status': 'error',
@@ -94,7 +106,6 @@ class ApiService {
         };
       }
 
-      // Worker customToken অথবা token পাঠাতে পারে।
       final customToken = (
         decoded['customToken'] ??
         decoded['firebaseCustomToken'] ??
@@ -121,7 +132,6 @@ class ApiService {
         };
       }
 
-      // Worker সরাসরি user fields পাঠায়।
       final userData = decoded['user'] is Map
           ? Map<String, dynamic>.from(decoded['user'] as Map)
           : <String, dynamic>{
@@ -132,19 +142,24 @@ class ApiService {
               'isAdmin': decoded['isAdmin'] ?? false,
             };
 
+      // Worker-এর role lowercase হলেও অ্যাপে canonical role রাখা হবে।
+      final normalizedRole = _normalizeRole(
+        userData['role'] ?? decoded['role'],
+        isAdmin: userData['isAdmin'] ?? decoded['isAdmin'],
+      );
+
+      userData['role'] = normalizedRole;
+
       final prefs = await SharedPreferences.getInstance();
 
       await prefs.setBool('isLoggedIn', true);
 
       await prefs.setString(
         'userPhone',
-        (userData['phone'] ?? phone).toString(),
+        (userData['phone'] ?? phone).toString().trim(),
       );
 
-      await prefs.setString(
-        'userRole',
-        (userData['role'] ?? 'member').toString(),
-      );
+      await prefs.setString('userRole', normalizedRole);
 
       await prefs.setString(
         'userName',
@@ -178,9 +193,24 @@ class ApiService {
 
   static Future<Map<String, dynamic>> updatePin({
     required String phone,
+    required String oldPin,
     required String newPin,
   }) async {
     try {
+      if (!RegExp(r'^\d{4,12}$').hasMatch(oldPin.trim())) {
+        return {
+          'status': 'error',
+          'message': 'পুরোনো PIN সঠিকভাবে লিখুন।',
+        };
+      }
+
+      if (!RegExp(r'^\d{4,12}$').hasMatch(newPin.trim())) {
+        return {
+          'status': 'error',
+          'message': 'নতুন PIN অবশ্যই ৪ থেকে ১২ সংখ্যার হতে হবে।',
+        };
+      }
+
       final user = FirebaseAuth.instance.currentUser;
 
       if (user == null) {
@@ -199,16 +229,19 @@ class ApiService {
         };
       }
 
-      final response = await http.post(
-        Uri.parse(firebaseWorkerUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'updatePin',
-          'phone': phone.trim(),
-          'newPin': newPin,
-          'idToken': idToken,
-        }),
-      );
+      final response = await http
+          .post(
+            Uri.parse(firebaseWorkerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'updatePin',
+              'phone': phone.trim(),
+              'oldPin': oldPin.trim(),
+              'newPin': newPin.trim(),
+              'idToken': idToken,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
 
       Map<String, dynamic> decoded = {};
 
@@ -472,6 +505,7 @@ class ApiService {
     if (action == 'updatePin') {
       return updatePin(
         phone: (body['phone'] ?? '').toString(),
+        oldPin: (body['oldPin'] ?? '').toString(),
         newPin: (body['newPin'] ?? '').toString(),
       );
     }
