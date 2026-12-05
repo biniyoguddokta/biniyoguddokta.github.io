@@ -1,3 +1,4 @@
+
 // Biniyog Uddokta - Cloudflare GitHub Auto Deploy
 
 const PROJECT_ID = "biniyog-uddokta";
@@ -283,11 +284,7 @@ async function findMemberByUid(uid, accessToken) {
   return null;
 }
 
-async function updateMemberPin(
-  member,
-  pin,
-  accessToken
-) {
+async function updateMemberPin(member, pin, accessToken) {
   if (!/^\d{4,12}$/.test(String(pin))) {
     throw new Error("PIN অবশ্যই ৪ থেকে ১২ সংখ্যার হতে হবে।");
   }
@@ -347,7 +344,6 @@ async function verifyPin(member, pin) {
   const storedHash = getField(fields, ["PinHash"]);
   const storedSalt = getField(fields, ["PinSalt"]);
 
-  // যেসব সদস্যের আগে PIN সেট করা হয়নি
   if (!storedHash || !storedSalt) {
     return {
       valid: pin === DEFAULT_PIN,
@@ -360,17 +356,15 @@ async function verifyPin(member, pin) {
     getField(fields, ["PinIterations"], "0")
   );
 
-  // পুরোনো 210000 iteration hash সরাসরি যাচাই করা সম্ভব নয়।
-  // Admin Reset করলে নতুন hash তৈরি হবে।
   if (
     !Number.isInteger(storedIterations) ||
-    storedIterations > 100000 ||
-    storedIterations < 10000
+    storedIterations < 10000 ||
+    storedIterations > 1000000
   ) {
     return {
       valid: false,
       error:
-        "এই অ্যাকাউন্টের PIN পুরোনো। অ্যাডমিনের কাছে PIN Reset করতে বলুন।"
+        "এই অ্যাকাউন্টের PIN যাচাই করা যাচ্ছে না। অ্যাডমিনের কাছে PIN Reset করতে বলুন।"
     };
   }
 
@@ -555,12 +549,20 @@ async function handleLogin(data, accessToken, serviceAccount) {
 async function handleUpdatePin(data, accessToken, env) {
   const idToken = data.idToken;
   const identifier = data.phone || data.username;
+  const oldPin = String(data.oldPin || "");
   const newPin = String(data.newPin || "");
 
-  if (!identifier || !newPin || !idToken) {
+  if (!identifier || !oldPin || !newPin || !idToken) {
     return response({
       success: false,
-      message: "প্রয়োজনীয় তথ্য পাওয়া যায়নি।"
+      message: "পুরোনো PIN, নতুন PIN এবং লগইন তথ্য প্রয়োজন।"
+    }, 400);
+  }
+
+  if (!/^\d{4,12}$/.test(oldPin)) {
+    return response({
+      success: false,
+      message: "পুরোনো PIN সঠিকভাবে দিন।"
     }, 400);
   }
 
@@ -575,6 +577,13 @@ async function handleUpdatePin(data, accessToken, env) {
     return response({
       success: false,
       message: "নতুন PIN হিসেবে 1234 ব্যবহার করা যাবে না।"
+    }, 400);
+  }
+
+  if (newPin === oldPin) {
+    return response({
+      success: false,
+      message: "নতুন PIN অবশ্যই পুরোনো PIN থেকে আলাদা হতে হবে।"
     }, 400);
   }
 
@@ -606,6 +615,17 @@ async function handleUpdatePin(data, accessToken, env) {
     }, 403);
   }
 
+  // সার্ভারেই পুরোনো PIN যাচাই করা হবে।
+  const oldPinVerification = await verifyPin(member, oldPin);
+
+  if (!oldPinVerification.valid) {
+    return response({
+      success: false,
+      message: oldPinVerification.error || "পুরোনো PIN সঠিক নয়।"
+    }, 401);
+  }
+
+  // পুরোনো PIN সঠিক হলে নতুন PIN সংরক্ষণ।
   await updateMemberPin(member, newPin, accessToken);
 
   return response({
@@ -635,7 +655,6 @@ async function handleAdminResetPin(data, accessToken, env) {
     env.FIREBASE_WEB_API_KEY
   );
 
-  // Firebase UID থেকে প্রকৃত Admin সদস্য যাচাই
   const admin = await findMemberByUid(
     authenticatedUid,
     accessToken
@@ -674,7 +693,6 @@ async function handleAdminResetPin(data, accessToken, env) {
     }, 403);
   }
 
-  // পুরোনো hash থাকলেও সরাসরি নতুন 1234 hash লেখা হবে।
   await updateMemberPin(
     targetMember,
     DEFAULT_PIN,
