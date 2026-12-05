@@ -36,7 +36,6 @@ import '../services/stock_service.dart';
 import 'pledge_documents_screen.dart';
 // ১. Import যোগ করুন — অন্য screen import-এর পাশে:
 import 'stock_screen.dart';
-import '../l10n/ui_translation.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -66,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            DrawerHeader(
+            const DrawerHeader(
               decoration: BoxDecoration(
                 color: Color(0xFF142F52),
               ),
@@ -75,7 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Text(
-                    appTr("বিনিয়োগ উদ্যোক্তা"),
+                    "বিনিয়োগ উদ্যোক্তা",
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 24,
@@ -84,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SizedBox(height: 5),
                   Text(
-                    appTr("সব হিসাব এক অ্যাপে"),
+                    "সব হিসাব এক অ্যাপে",
                     style: TextStyle(
                       color: Colors.white70,
                       fontSize: 14,
@@ -95,7 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.account_balance_wallet, color: Color(0xFF142F52)),
-              title: Text(appTr("আর্থিক ব্যবস্থাপনা")),
+              title: const Text("আর্থিক ব্যবস্থাপনা"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (c) => const FinancialManagementScreen()));
@@ -106,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.calendar_month,
                 color: Color(0xFF142F52),
               ),
-              title: Text(appTr("সভা (মিটিং)")),
+              title: const Text("সভা (মিটিং)"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -122,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.money_off,
                 color: Colors.red,
               ),
-              title: Text(appTr("বিলম্ব ফী")),
+              title: const Text("বিলম্ব ফী"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -135,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.description_outlined, color: Color(0xFFD0A522)),
-              title: Text(appTr("অঙ্গীকারনামা")),
+              title: const Text("অঙ্গীকারনামা"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (c) => const PledgeDocumentsScreen()));
@@ -146,7 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.menu_book,
                 color: Colors.blue,
               ),
-              title: Text(appTr("গঠনতন্ত্র")),
+              title: const Text("গঠনতন্ত্র"),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -438,8 +437,15 @@ class HomeContentState extends State<HomeContent> {
       });
       recentInvestments = combinedInvestments.take(3).toList();
 
+      // মোট বিনিয়োগ = প্রজেক্ট + কিস্তিতে পণ্য + স্টক ক্রয়ের বিনিয়োগ।
+      final tempTotalInvestment = combinedInvestments.fold<double>(0, (sum, item) {
+        final amount = double.tryParse(
+          '${item['InvestAmount'] ?? 0}'.replaceAll(',', ''),
+        ) ?? 0;
+        return sum + amount;
+      });
+
       if (response is List) {
-        double tempCash = 0.0;
         double tempTodayDeposit = 0.0;
         double tempTodayExpense = 0.0;
         double tempMonthCollection = 0.0;
@@ -480,10 +486,6 @@ class HomeContentState extends State<HomeContent> {
           String status =
               tx['Status']?.toString().trim() ?? 'Paid';
 
-          String paymentMethod =
-              tx['PaymentMethod']?.toString().trim() ??
-                  'HAND CASH';
-
           String txMemberName =
               tx['MemberName'].toString().trim().toLowerCase();
 
@@ -495,16 +497,6 @@ class HomeContentState extends State<HomeContent> {
             } else if (type == 'বিনিয়োগ' ||
                 type == 'খরচ') {
               tempTotalAssets -= amount;
-            }
-          }
-
-          if (status == 'Paid') {
-            if (type == 'জমা' ||
-                type == 'আয়' ||
-                type == 'বিলম্ব ফী') {
-              if (paymentMethod == 'HAND CASH') {
-                tempCash += amount;
-              }
             }
           }
 
@@ -582,8 +574,11 @@ class HomeContentState extends State<HomeContent> {
         tempRecent = paidTransactions.take(100).toList();
         // 🔥 সাম্প্রতিক লেনদেনের ডেটা প্রস্তুত 🔥
 
+        // হাতে নগদ = মোট সম্পদ - মোট বর্তমান বিনিয়োগ।
+        final tempCashInHand = tempTotalAssets - tempTotalInvestment;
+
         setState(() {
-          cashInHand = tempCash;
+          cashInHand = tempCashInHand;
           todayDeposit = tempTodayDeposit;
           todayExpense = tempTodayExpense;
           thisMonthCollection = tempMonthCollection;
@@ -644,13 +639,13 @@ class HomeContentState extends State<HomeContent> {
                   color: Color(0xFF5146A5),
                 ),
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      appTr('সাম্প্রতিক বিনিয়োগ'),
+                      'সাম্প্রতিক বিনিয়োগ',
                       style: TextStyle(
                         color: titleColor,
                         fontSize: 16,
@@ -658,7 +653,7 @@ class HomeContentState extends State<HomeContent> {
                       ),
                     ),
                     Text(
-                      appTr('সর্বশেষ যুক্ত হওয়া প্রজেক্ট'),
+                      'সর্বশেষ যুক্ত হওয়া প্রজেক্ট',
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
                   ],
@@ -671,13 +666,13 @@ class HomeContentState extends State<HomeContent> {
                     builder: (_) => InvestmentScreen(userRole: userRole),
                   ),
                 ),
-                child: Text(appTr('সব দেখুন')),
+                child: const Text('সব দেখুন'),
               ),
             ],
           ),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           if (_isLoadingStats && recentInvestments.isEmpty)
-            Padding(
+            const Padding(
               padding: EdgeInsets.all(18),
               child: Center(
                 child: CircularProgressIndicator(strokeWidth: 2),
@@ -687,7 +682,7 @@ class HomeContentState extends State<HomeContent> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 15),
               child: Text(
-                appTr('এখনো কোনো বিনিয়োগের তথ্য পাওয়া যায়নি'),
+                'এখনো কোনো বিনিয়োগের তথ্য পাওয়া যায়নি',
                 style: TextStyle(color: muted, fontSize: 13),
               ),
             )
@@ -747,7 +742,7 @@ class HomeContentState extends State<HomeContent> {
                             color: const Color(0xFF5146A5),
                           ),
                         ),
-                        SizedBox(width: 11),
+                        const SizedBox(width: 11),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -763,7 +758,7 @@ class HomeContentState extends State<HomeContent> {
                                 ),
                               ),
                               if (sector.isNotEmpty) ...[
-                                SizedBox(height: 4),
+                                const SizedBox(height: 4),
                                 Text(
                                   sector,
                                   softWrap: true,
@@ -779,7 +774,7 @@ class HomeContentState extends State<HomeContent> {
                         ),
                       ],
                     ),
-                    SizedBox(height: 11),
+                    const SizedBox(height: 11),
                     Row(
                       children: [
                         Container(
@@ -804,14 +799,14 @@ class HomeContentState extends State<HomeContent> {
                             ),
                           ),
                         ),
-                        Spacer(),
+                        const Spacer(),
                         Text(
                           sourceLabel,
                           style: TextStyle(color: muted, fontSize: 11),
                         ),
-                        SizedBox(width: 7),
+                        const SizedBox(width: 7),
                         Text(
-                          appTr('৳ ${NumberFormat('#,##0.##').format(amount)}'),
+                          '৳ ${NumberFormat('#,##0.##').format(amount)}',
                           style: TextStyle(
                             color: titleColor,
                             fontWeight: FontWeight.w900,
@@ -907,7 +902,7 @@ class HomeContentState extends State<HomeContent> {
       return Padding(
         padding: const EdgeInsets.only(right: 7),
         child: ChoiceChip(
-          label: Text(appTr(label)),
+          label: Text(label),
           selected: selected,
           showCheckmark: false,
           onSelected: (_) {
@@ -936,23 +931,23 @@ class HomeContentState extends State<HomeContent> {
     }
 
     final dateSelector = PopupMenuButton<String>(
-      tooltip: appTr('তারিখ অনুযায়ী লেনদেন দেখুন'),
+      tooltip: 'তারিখ অনুযায়ী লেনদেন দেখুন',
       initialValue: _recentPeriodFilter,
       onSelected: (value) {
         setState(() => _recentPeriodFilter = value);
       },
-      itemBuilder: (context) => [
+      itemBuilder: (context) => const [
         PopupMenuItem(
           value: 'সাম্প্রতিক ৭ দিন',
-          child: Text(appTr('সাম্প্রতিক ৭ দিন')),
+          child: Text('সাম্প্রতিক ৭ দিন'),
         ),
         PopupMenuItem(
           value: 'সাম্প্রতিক ৩০ দিন',
-          child: Text(appTr('সাম্প্রতিক ৩০ দিন')),
+          child: Text('সাম্প্রতিক ৩০ দিন'),
         ),
         PopupMenuItem(
           value: 'সব সময়',
-          child: Text(appTr('সব সময়')),
+          child: Text('সব সময়'),
         ),
       ],
       child: Container(
@@ -967,7 +962,7 @@ class HomeContentState extends State<HomeContent> {
             color: isDark ? Colors.white12 : const Color(0xFFDCD0FA),
           ),
           boxShadow: isDark
-              ? []
+              ? const []
               : [
                   BoxShadow(
                     color: purple.withOpacity(.10),
@@ -984,7 +979,7 @@ class HomeContentState extends State<HomeContent> {
               color: purple,
               size: compact ? 17 : 19,
             ),
-            SizedBox(width: 5),
+            const SizedBox(width: 5),
             Text(
               _recentPeriodFilter,
               style: TextStyle(
@@ -993,7 +988,7 @@ class HomeContentState extends State<HomeContent> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            SizedBox(width: 2),
+            const SizedBox(width: 2),
             Icon(
               Icons.keyboard_arrow_down_rounded,
               color: isDark ? Colors.white70 : navy,
@@ -1046,10 +1041,10 @@ class HomeContentState extends State<HomeContent> {
                   size: 29,
                 ),
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  appTr('সাম্প্রতিক লেনদেন'),
+                  'সাম্প্রতিক লেনদেন',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1059,7 +1054,7 @@ class HomeContentState extends State<HomeContent> {
                   ),
                 ),
               ),
-              SizedBox(width: 5),
+              const SizedBox(width: 5),
               TextButton(
                 style: TextButton.styleFrom(
                   backgroundColor: purple,
@@ -1082,7 +1077,7 @@ class HomeContentState extends State<HomeContent> {
                   );
                 },
                 child: Text(
-                  appTr('সব দেখুন  →'),
+                  'সব দেখুন  →',
                   style: TextStyle(
                     fontSize: compact ? 12 : 14,
                     fontWeight: FontWeight.w800,
@@ -1099,11 +1094,11 @@ class HomeContentState extends State<HomeContent> {
             physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                buildTypeChip(appTr('সব')),
-                buildTypeChip(appTr('জমা')),
-                buildTypeChip(appTr('খরচ')),
-                buildTypeChip(appTr('আয়')),
-                buildTypeChip(appTr('বিনিয়োগ')),
+                buildTypeChip('সব'),
+                buildTypeChip('জমা'),
+                buildTypeChip('খরচ'),
+                buildTypeChip('আয়'),
+                buildTypeChip('বিনিয়োগ'),
               ],
             ),
           ),
@@ -1121,7 +1116,7 @@ class HomeContentState extends State<HomeContent> {
           ),
 
           if (_isLoadingStats && recentTransactions.isEmpty)
-            Padding(
+            const Padding(
               padding: EdgeInsets.symmetric(vertical: 22),
               child: Center(
                 child: CircularProgressIndicator(
@@ -1134,7 +1129,7 @@ class HomeContentState extends State<HomeContent> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 22),
               child: Text(
-                appTr('এই ফিল্টারে কোনো পরিশোধিত লেনদেন নেই'),
+                'এই ফিল্টারে কোনো পরিশোধিত লেনদেন নেই',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: muted,
@@ -1153,7 +1148,7 @@ class HomeContentState extends State<HomeContent> {
               final date = _parseRecentTransactionDate(tx);
               final color = _recentTransactionColor(type);
               final normalizedType = type.replaceAll('য়', 'য়');
-              final isPositive = [
+              final isPositive = const [
                 'জমা',
                 'আয়',
                 'বিলম্ব ফী',
@@ -1239,7 +1234,7 @@ class HomeContentState extends State<HomeContent> {
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
-                              SizedBox(height: 3),
+                              const SizedBox(height: 3),
                               Text(
                                 '$detailText | $dateText',
                                 maxLines: 1,
@@ -1266,7 +1261,7 @@ class HomeContentState extends State<HomeContent> {
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerRight,
                                 child: Text(
-                                  appTr('${isPositive ? '+' : '-'} ৳ ${NumberFormat('#,##0').format(amount)}'),
+                                  '${isPositive ? '+' : '-'} ৳ ${NumberFormat('#,##0').format(amount)}',
                                   maxLines: 1,
                                   style: TextStyle(
                                     color: isPositive
@@ -1277,7 +1272,7 @@ class HomeContentState extends State<HomeContent> {
                                   ),
                                 ),
                               ),
-                              SizedBox(height: 5),
+                              const SizedBox(height: 5),
                               Container(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: compact ? 9 : 12,
@@ -1345,7 +1340,7 @@ class HomeContentState extends State<HomeContent> {
                       ),
                     ),
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Container(
                     width: 46, height: 46,
                     decoration: const BoxDecoration(
@@ -1354,13 +1349,13 @@ class HomeContentState extends State<HomeContent> {
                     ),
                     child: const Icon(Icons.groups_rounded, color: Colors.white, size: 28),
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(appTr('বিনিয়োগ উদ্যোক্তা'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF17233B))),
-                        Text(appTr('স্মার্ট বিনিয়োগ, সমৃদ্ধ ভবিষ্যৎ'), style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54)),
+                        Text('বিনিয়োগ উদ্যোক্তা', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF17233B))),
+                        Text('স্মার্ট বিনিয়োগ, সমৃদ্ধ ভবিষ্যৎ', style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54)),
                       ],
                     ),
                   ),
@@ -1397,15 +1392,15 @@ class HomeContentState extends State<HomeContent> {
                   children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [Text(appTr('মোট সম্পদ'), style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
-                        SizedBox(height: 8),
+                        Row(children: [const Text('মোট সম্পদ', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
+                        const SizedBox(height: 8),
                         Text(_isBalanceVisible ? '৳ ${totalAssets.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
-                        SizedBox(height: 8),
-                        Text(appTr('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ'), style: TextStyle(color: Colors.white70, fontSize: 11)),
+                        const SizedBox(height: 8),
+                        const Text('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ', style: TextStyle(color: Colors.white70, fontSize: 11)),
                       ]),
                     ),
-                    SizedBox(width: 8),
-                    Column(children: [Icon(Icons.trending_up_rounded, color: Colors.white, size: 48), SizedBox(height: 4), Icon(Icons.savings_rounded, color: Color(0xFFFFD36A), size: 34)]),
+                    const SizedBox(width: 8),
+                    Column(children: const [Icon(Icons.trending_up_rounded, color: Colors.white, size: 48), SizedBox(height: 4), Icon(Icons.savings_rounded, color: Color(0xFFFFD36A), size: 34)]),
                   ],
                 ),
               ),
@@ -1414,7 +1409,7 @@ class HomeContentState extends State<HomeContent> {
             // সাম্প্রতিক বিনিয়োগ
             _buildRecentInvestments(isDark),
 
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
 
             // ৪. বকেয়া বক্স
 
@@ -1467,23 +1462,23 @@ class HomeContentState extends State<HomeContent> {
                       color: Colors.white,
                       size: 28,
                     ),
-                    SizedBox(width: 15),
+                    const SizedBox(width: 15),
                     Expanded(
                       child: Column(
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            appTr("সদস্য যাদের জমা বকেয়া আছে"),
+                          const Text(
+                            "সদস্য যাদের জমা বকেয়া আছে",
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
                           ),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 3),
                           Text(
-                            appTr("এই মাসে $pendingMembersCount জন জমা দেননি। দেখতে ট্যাপ করুন।"),
+                            "এই মাসে $pendingMembersCount জন জমা দেননি। দেখতে ট্যাপ করুন।",
                             style: const TextStyle(
                               color: Colors.white70,
                               fontSize: 12,
@@ -1530,10 +1525,10 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            Padding(
+            const Padding(
               padding: EdgeInsets.symmetric(horizontal: 15),
               child: Text(
-                appTr("বিনিয়োগ উদ্যোক্তা"),
+                "বিনিয়োগ উদ্যোক্তা",
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
@@ -1541,13 +1536,13 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
 
             // Dashboard statistics
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: _isLoadingStats
-                  ? Center(child: CircularProgressIndicator())
+                  ? const Center(child: CircularProgressIndicator())
                   : GridView.count(
                       crossAxisCount: 2,
                       shrinkWrap: true,
@@ -1556,19 +1551,19 @@ class HomeContentState extends State<HomeContent> {
                       crossAxisSpacing: 11,
                       childAspectRatio: 2.15,
                       children: [
-                        _buildInfoCard(appTr('হাতে নগদ'), '৳ ${cashInHand.toStringAsFixed(0)}', Icons.account_balance_wallet_rounded, const Color(0xFF1685D8), isDark),
-                        _buildInfoCard(appTr('আজকের জমা'), '৳ ${todayDeposit.toStringAsFixed(0)}', Icons.south_west_rounded, const Color(0xFF159B61), isDark),
-                        _buildInfoCard(appTr('আজকের খরচ'), '৳ ${todayExpense.toStringAsFixed(0)}', Icons.north_east_rounded, const Color(0xFFE64B62), isDark),
+                        _buildInfoCard('হাতে নগদ', '৳ ${cashInHand.toStringAsFixed(0)}', Icons.account_balance_wallet_rounded, const Color(0xFF1685D8), isDark),
+                        _buildInfoCard('আজকের জমা', '৳ ${todayDeposit.toStringAsFixed(0)}', Icons.south_west_rounded, const Color(0xFF159B61), isDark),
+                        _buildInfoCard('আজকের খরচ', '৳ ${todayExpense.toStringAsFixed(0)}', Icons.north_east_rounded, const Color(0xFFE64B62), isDark),
                         InkWell(
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (c) => const TransactionHistoryScreen())),
                           borderRadius: BorderRadius.circular(18),
-                          child: _buildInfoCard(appTr('সব লেনদেন'), '$totalTransactions টি', Icons.receipt_long_rounded, const Color(0xFF8B4DCE), isDark),
+                          child: _buildInfoCard('সব লেনদেন', '$totalTransactions টি', Icons.receipt_long_rounded, const Color(0xFF8B4DCE), isDark),
                         ),
                       ],
                     ),
             ),
 
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
 
             // ৭. চারটি অ্যাকশন বাটন
 
@@ -1609,7 +1604,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // ৮. মডিউল ও ফিচার
 
@@ -1617,14 +1612,14 @@ class HomeContentState extends State<HomeContent> {
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
               child: Row(children: [
                 const Icon(Icons.bolt_rounded, color: Color(0xFF6817D8), size: 22),
-                SizedBox(width: 7),
-                Text(appTr('দ্রুত অ্যাক্সেস'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF17233B))),
-                Spacer(),
-                Text(appTr('সব মডিউল'), style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : const Color(0xFF6817D8), fontWeight: FontWeight.w700)),
+                const SizedBox(width: 7),
+                Text('দ্রুত অ্যাক্সেস', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF17233B))),
+                const Spacer(),
+                Text('সব মডিউল', style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : const Color(0xFF6817D8), fontWeight: FontWeight.w700)),
               ]),
             ),
 
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
 
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -1820,16 +1815,16 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // ৯. Premium Recent Transactions — existing history screen retained.
             _buildRecentTransactions(isDark),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // SMS
 
-            Padding(
+            const Padding(
               padding: EdgeInsets.symmetric(horizontal: 15),
               child: Text(
                 "SMS",
@@ -1841,7 +1836,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
 
             Padding(
               padding:
@@ -1874,14 +1869,14 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // চার্ট ও বিশ্লেষণ
 
-            Padding(
+            const Padding(
               padding: EdgeInsets.symmetric(horizontal: 15),
               child: Text(
-                appTr("চার্ট ও বিশ্লেষণ"),
+                "চার্ট ও বিশ্লেষণ",
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -1890,7 +1885,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
 
             Padding(
               padding:
@@ -1915,7 +1910,7 @@ class HomeContentState extends State<HomeContent> {
                       mainAxisAlignment:
                           MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
+                        const Row(
                           children: [
                             Icon(
                               Icons.show_chart,
@@ -1923,7 +1918,7 @@ class HomeContentState extends State<HomeContent> {
                             ),
                             SizedBox(width: 10),
                             Text(
-                              appTr("আদায় প্রবণতা"),
+                              "আদায় প্রবণতা",
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
@@ -1944,15 +1939,15 @@ class HomeContentState extends State<HomeContent> {
                                 borderRadius:
                                     BorderRadius.circular(20),
                               ),
-                              child: Text(
-                                appTr("৭ দিন"),
+                              child: const Text(
+                                "৭ দিন",
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
                                 ),
                               ),
                             ),
-                            SizedBox(width: 10),
+                            const SizedBox(width: 10),
                             Container(
                               padding:
                                   const EdgeInsets.symmetric(
@@ -1964,8 +1959,8 @@ class HomeContentState extends State<HomeContent> {
                                 borderRadius:
                                     BorderRadius.circular(20),
                               ),
-                              child: Text(
-                                appTr("৩০ দিন"),
+                              child: const Text(
+                                "৩০ দিন",
                                 style: TextStyle(
                                   color: Color(0xFF142F52),
                                   fontSize: 12,
@@ -1977,7 +1972,7 @@ class HomeContentState extends State<HomeContent> {
                       ],
                     ),
 
-                    SizedBox(height: 20),
+                    const SizedBox(height: 20),
 
                     Container(
                       width: double.infinity,
@@ -1992,16 +1987,16 @@ class HomeContentState extends State<HomeContent> {
                       ),
                       child: Column(
                         children: [
-                          Text(
-                            appTr("এই মাসের মোট আদায়"),
+                          const Text(
+                            "এই মাসের মোট আদায়",
                             style: TextStyle(
                               color: Colors.grey,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          SizedBox(height: 5),
+                          const SizedBox(height: 5),
                           Text(
-                            appTr("৳ ${thisMonthCollection.toStringAsFixed(0)}"),
+                            "৳ ${thisMonthCollection.toStringAsFixed(0)}",
                             style: TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.bold,
@@ -2018,14 +2013,14 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // সেটিংস, শেখা ও সাহায্য
 
-            Padding(
+            const Padding(
               padding: EdgeInsets.symmetric(horizontal: 15),
               child: Text(
-                appTr("সেটিংস, শেখা ও সাহায্য"),
+                "সেটিংস, শেখা ও সাহায্য",
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -2034,7 +2029,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
 
             Padding(
               padding:
@@ -2059,7 +2054,7 @@ class HomeContentState extends State<HomeContent> {
                       },
                     ),
                   ),
-                  SizedBox(width: 15),
+                  const SizedBox(width: 15),
                   Expanded(
                     child: _buildSettingsCard(
                       Icons.settings_suggest,
@@ -2082,7 +2077,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
 
             Padding(
               padding:
@@ -2107,7 +2102,7 @@ class HomeContentState extends State<HomeContent> {
                       },
                     ),
                   ),
-                  SizedBox(width: 15),
+                  const SizedBox(width: 15),
                   Expanded(
                     child: _buildSettingsCard(
                       Icons.menu_book,
@@ -2130,7 +2125,7 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
 
             // ভাষা পরিবর্তন
 
@@ -2156,10 +2151,10 @@ class HomeContentState extends State<HomeContent> {
                       Icons.translate,
                       color: Color(0xFF142F52),
                     ),
-                    SizedBox(width: 15),
-                    Expanded(
+                    const SizedBox(width: 15),
+                    const Expanded(
                       child: Text(
-                        appTr("অ্যাপের ভাষা"),
+                        "অ্যাপের ভাষা",
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
@@ -2169,16 +2164,16 @@ class HomeContentState extends State<HomeContent> {
                     ValueListenableBuilder<Locale>(
                       valueListenable: localeNotifier,
                       builder: (context, locale, _) => SegmentedButton<String>(
-                        segments: [
-                          ButtonSegment(value: 'bn', label: Text(appTr('বাংলা'))),
+                        segments: const [
+                          ButtonSegment(value: 'bn', label: Text('বাংলা')),
                           ButtonSegment(value: 'en', label: Text('English')),
                         ],
                         selected: {locale.languageCode},
                         onSelectionChanged: (values) async {
                           final value = values.first;
+                          localeNotifier.value = Locale(value);
                           final prefs = await SharedPreferences.getInstance();
                           await prefs.setString('app_language', value);
-                          localeNotifier.value = Locale(value);
                         },
                       ),
                     ),
@@ -2187,7 +2182,26 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            SizedBox(height: 30),
+            const SizedBox(height: 30),
+
+            // App footer
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+              child: Center(
+                child: Text(
+                  '© 2026 বিনিয়োগ উদ্যোক্তা',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: isDark
+                        ? const Color(0xFFD0A522).withOpacity(.85)
+                        : const Color(0xFF142F52).withOpacity(.78),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: .2,
+                  ),
+                ),
+              ),
+            ),
           ],
           ),
         ),
@@ -2214,10 +2228,10 @@ class HomeContentState extends State<HomeContent> {
       ),
       child: Row(children: [
         Container(width: 38, height: 38, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: Icon(icon, color: Colors.white, size: 20)),
-        SizedBox(width: 10),
+        const SizedBox(width: 10),
         Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(appTr(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : const Color(0xFF5D6472), fontWeight: FontWeight.w600)),
-          SizedBox(height: 4),
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : const Color(0xFF5D6472), fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
           FittedBox(alignment: Alignment.centerLeft, fit: BoxFit.scaleDown, child: Text(amount, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: isDark ? Colors.white : const Color(0xFF17233B)))),
         ])),
       ]),
@@ -2274,7 +2288,7 @@ class HomeContentState extends State<HomeContent> {
                 color: Colors.white,
                 size: 20,
               ),
-              SizedBox(height: 5),
+              const SizedBox(height: 5),
               FittedBox(
                 child: Text(
                   title,
@@ -2308,8 +2322,8 @@ class HomeContentState extends State<HomeContent> {
       ),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Container(width: 48, height: 48, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(15)), child: Icon(icon, color: color, size: 28)),
-        SizedBox(height: 8),
-        Text(appTr(label), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF263247))),
+        const SizedBox(height: 8),
+        Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF263247))),
       ]),
     );
   }
@@ -2333,7 +2347,7 @@ class HomeContentState extends State<HomeContent> {
             size: 30,
           ),
         ),
-        SizedBox(height: 8),
+        const SizedBox(height: 8),
         Text(
           label,
           style: const TextStyle(
@@ -2379,7 +2393,7 @@ class HomeContentState extends State<HomeContent> {
                 color: color,
               ),
             ),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2392,7 +2406,7 @@ class HomeContentState extends State<HomeContent> {
                       fontSize: 14,
                     ),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Text(
                     subtitle,
                     style: const TextStyle(
