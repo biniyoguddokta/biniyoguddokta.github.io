@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -30,7 +29,6 @@ class ApiService {
     _pendingGets.clear();
   }
 
-  // শুধু Legacy Migration-এর প্রয়োজনে Google Sheets ব্যবহার হবে।
   static Future<T> withLegacyBackend<T>(
     Future<T> Function() task,
   ) async {
@@ -62,9 +60,7 @@ class ApiService {
     try {
       final response = await http.post(
         Uri.parse(firebaseWorkerUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'login',
           'phone': phone.trim(),
@@ -76,7 +72,6 @@ class ApiService {
 
       try {
         final result = jsonDecode(response.body);
-
         if (result is Map) {
           decoded = Map<String, dynamic>.from(result);
         }
@@ -125,27 +120,19 @@ class ApiService {
       final prefs = await SharedPreferences.getInstance();
 
       await prefs.setBool('isLoggedIn', true);
-
       await prefs.setString(
         'userPhone',
         (userData['phone'] ?? phone).toString(),
       );
-
       await prefs.setString(
         'userRole',
         (userData['role'] ?? 'Member').toString(),
       );
-
       await prefs.setString(
         'userName',
         (userData['name'] ?? 'User').toString(),
       );
-
-      await prefs.setString(
-        'firebaseUid',
-        firebaseUser.uid,
-      );
-
+      await prefs.setString('firebaseUid', firebaseUser.uid);
       await prefs.remove('authToken');
 
       clearCache();
@@ -194,9 +181,7 @@ class ApiService {
 
       final response = await http.post(
         Uri.parse(firebaseWorkerUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'updatePin',
           'phone': phone.trim(),
@@ -209,7 +194,6 @@ class ApiService {
 
       try {
         final result = jsonDecode(response.body);
-
         if (result is Map) {
           decoded = Map<String, dynamic>.from(result);
         }
@@ -224,8 +208,8 @@ class ApiService {
           decoded['status'] != 'success') {
         return {
           'status': 'error',
-          'message': decoded['message']?.toString() ??
-              'PIN পরিবর্তন ব্যর্থ হয়েছে।',
+          'message':
+              decoded['message']?.toString() ?? 'PIN পরিবর্তন ব্যর্থ হয়েছে।',
         };
       }
 
@@ -247,6 +231,95 @@ class ApiService {
       return {
         'status': 'error',
         'message': 'PIN পরিবর্তন করা যায়নি: $e',
+      };
+    }
+  }
+
+  // অ্যাডমিন কর্তৃক সদস্যের PIN 1234-এ Reset
+  static Future<Map<String, dynamic>> adminResetPin({
+    required String phone,
+  }) async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+
+      if (user == null) {
+        return {
+          'status': 'error',
+          'message': 'অ্যাডমিন সেশন পাওয়া যায়নি। আবার লগইন করুন।',
+        };
+      }
+
+      final idToken = await user.getIdToken(true);
+
+      if (idToken == null || idToken.isEmpty) {
+        return {
+          'status': 'error',
+          'message': 'Firebase নিরাপত্তা Token পাওয়া যায়নি।',
+        };
+      }
+
+      final response = await http
+          .post(
+            Uri.parse(firebaseWorkerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'adminResetPin',
+              'targetPhone': phone.trim(),
+              'idToken': idToken,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      Map<String, dynamic> decoded = {};
+
+      try {
+        final result = jsonDecode(response.body);
+        if (result is Map) {
+          decoded = Map<String, dynamic>.from(result);
+        }
+      } catch (_) {
+        return {
+          'status': 'error',
+          'message': 'PIN Reset সার্ভারের উত্তর সঠিক নয়।',
+        };
+      }
+
+      // Worker success: true পাঠায়, status: success নয়।
+      final succeeded =
+          response.statusCode == 200 && decoded['success'] == true;
+
+      if (!succeeded) {
+        return {
+          'status': 'error',
+          'message': decoded['message']?.toString() ??
+              'সদস্যের PIN Reset করা যায়নি।',
+        };
+      }
+
+      clearCache();
+
+      await AuditLogService.record(
+        action: 'adminResetPin',
+        details: 'Admin reset member PIN: ${phone.trim()}',
+      );
+
+      return {
+        'status': 'success',
+        'message': decoded['message']?.toString() ??
+            'সদস্যের PIN সফলভাবে Reset হয়েছে।',
+        'phone': decoded['phone']?.toString() ?? phone.trim(),
+        'defaultPin': decoded['defaultPin']?.toString() ?? '1234',
+      };
+    } on FirebaseAuthException catch (e) {
+      return {
+        'status': 'error',
+        'message':
+            'Firebase Authentication Error: ${e.message ?? e.code}',
+      };
+    } catch (e) {
+      return {
+        'status': 'error',
+        'message': 'PIN Reset করা যায়নি: $e',
       };
     }
   }
@@ -279,10 +352,7 @@ class ApiService {
     }
 
     final pending = _pendingGets[action];
-
-    if (pending != null) {
-      return pending;
-    }
+    if (pending != null) return pending;
 
     final generation = _cacheGeneration;
     final request = _fetchData(action);
@@ -306,7 +376,6 @@ class ApiService {
   }
 
   static Future<dynamic> _fetchData(String action) async {
-    // স্বাভাবিক অ্যাপ: Firestore
     if (!_forceLegacyBackend) {
       if (!FirestoreBackendService.isReady) {
         return {
@@ -325,7 +394,6 @@ class ApiService {
       }
     }
 
-    // কেবল Legacy Migration: Google Sheets
     try {
       final token = await _token();
 
@@ -384,7 +452,6 @@ class ApiService {
     String action,
     Map<String, dynamic> body,
   ) async {
-    // PIN পরিবর্তন Worker-এর নিরাপদ API দিয়ে হবে।
     if (action == 'updatePin') {
       return updatePin(
         phone: (body['phone'] ?? '').toString(),
@@ -392,7 +459,6 @@ class ApiService {
       );
     }
 
-    // স্বাভাবিক অ্যাপ: Firestore
     if (!_forceLegacyBackend) {
       if (!FirestoreBackendService.isReady) {
         return {
@@ -435,7 +501,6 @@ class ApiService {
       }
     }
 
-    // কেবল Legacy Migration: Google Sheets
     try {
       final token = await _token();
 
@@ -446,8 +511,7 @@ class ApiService {
         };
       }
 
-      final payload = Map<String, dynamic>.from(body)
-        ..['token'] = token;
+      final payload = Map<String, dynamic>.from(body)..['token'] = token;
 
       final uri = Uri.parse(baseUrl).replace(
         queryParameters: {'action': action},
@@ -500,8 +564,7 @@ class ApiService {
 
   // ---------------- Members ----------------
 
-  static Future<dynamic> getAllMembers() =>
-      _getData('getAllMembers');
+  static Future<dynamic> getAllMembers() => _getData('getAllMembers');
 
   static Future<Map<String, dynamic>> addMember({
     required String name,
@@ -549,8 +612,7 @@ class ApiService {
 
   // ---------------- Transactions ----------------
 
-  static Future<dynamic> getTransactions() =>
-      _getData('getTransactions');
+  static Future<dynamic> getTransactions() => _getData('getTransactions');
 
   static Future<Map<String, dynamic>> addTransaction({
     required String type,
@@ -585,8 +647,7 @@ class ApiService {
 
   // ---------------- Investments ----------------
 
-  static Future<dynamic> getInvestments() =>
-      _getData('getInvestments');
+  static Future<dynamic> getInvestments() => _getData('getInvestments');
 
   static Future<Map<String, dynamic>> addInvestment({
     required String sector,
@@ -688,8 +749,7 @@ class ApiService {
 
   // ---------------- Meetings & Constitution ----------------
 
-  static Future<dynamic> getMeetings() =>
-      _getData('getMeetings');
+  static Future<dynamic> getMeetings() => _getData('getMeetings');
 
   static Future<Map<String, dynamic>> addMeeting({
     required String date,
@@ -702,8 +762,7 @@ class ApiService {
         'description': description,
       });
 
-  static Future<dynamic> getConstitution() =>
-      _getData('getConstitution');
+  static Future<dynamic> getConstitution() => _getData('getConstitution');
 
   static Future<Map<String, dynamic>> addConstitution({
     required String title,
@@ -714,6 +773,5 @@ class ApiService {
         'content': content,
       });
 
-  static Future<dynamic> getLateFees() =>
-      _getData('getLateFees');
+  static Future<dynamic> getLateFees() => _getData('getLateFees');
 }
