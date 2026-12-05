@@ -1,7 +1,10 @@
+
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../services/api_service.dart';
 import '../app_state.dart';
 import 'login_screen.dart';
@@ -18,6 +21,7 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> {
   String name = "", role = "", phone = "", profilePicUrl = "";
+
   bool isLoadingStats = true;
   bool isUploading = false;
   bool _showInvestment = false;
@@ -26,11 +30,18 @@ class _MoreScreenState extends State<MoreScreen> {
   double myProfitShare = 0.0;
   double myIncome = 0.0;
   double totalInvestment = 0.0;
+
   int activeProjects = 0;
   int totalMembers = 0;
 
   List<dynamic> myTransactions = [];
   List<dynamic> myInvestments = [];
+
+  bool get _isAdmin {
+    final normalizedRole = role.trim().toLowerCase();
+    return normalizedRole == 'admin' ||
+        normalizedRole == 'administrator';
+  }
 
   @override
   void initState() {
@@ -38,8 +49,9 @@ class _MoreScreenState extends State<MoreScreen> {
     _loadData();
   }
 
-  void _loadData() async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
+  Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+
     if (!mounted) return;
 
     setState(() {
@@ -47,7 +59,8 @@ class _MoreScreenState extends State<MoreScreen> {
       role = prefs.getString('userRole') ?? "Member";
       phone = prefs.getString('userPhone') ?? "";
 
-      String savedPic = prefs.getString('userPic') ?? "";
+      final savedPic = prefs.getString('userPic') ?? "";
+
       if (savedPic.isNotEmpty) {
         profilePicUrl =
             "$savedPic&t=${DateTime.now().millisecondsSinceEpoch}";
@@ -59,8 +72,22 @@ class _MoreScreenState extends State<MoreScreen> {
     _fetchStats();
   }
 
+  double _amountOf(dynamic value) {
+    return double.tryParse(
+          (value ?? '0').toString().replaceAll(',', '').trim(),
+        ) ??
+        0.0;
+  }
+
+  String _valueOf(dynamic item, String key, [String alternate = '']) {
+    if (item is! Map) return '';
+
+    return (item[key] ?? item[alternate] ?? '').toString().trim();
+  }
+
   Future<void> _fetchStats() async {
     if (!mounted) return;
+
     setState(() => isLoadingStats = true);
 
     try {
@@ -76,116 +103,185 @@ class _MoreScreenState extends State<MoreScreen> {
       final invRes = results[2];
       final installmentRes = results[3];
 
-      final members = membersRes is List ? membersRes : <dynamic>[];
-      final transactions = txRes is List ? txRes : <dynamic>[];
-      final investments = invRes is List ? invRes : <dynamic>[];
+      final members =
+          membersRes is List ? membersRes : <dynamic>[];
+
+      final transactions =
+          txRes is List ? txRes : <dynamic>[];
+
+      final investments =
+          invRes is List ? invRes : <dynamic>[];
+
       final contracts = installmentRes is Map &&
               installmentRes['contracts'] is List
           ? installmentRes['contracts'] as List
           : <dynamic>[];
 
-      double amountOf(dynamic value) => double.tryParse(
-            (value ?? '0').toString().replaceAll(',', '').trim(),
-          ) ?? 0.0;
-
       bool isActiveInvestment(dynamic item) {
-        final status = (item is Map ? item['Status'] : null)
-            ?.toString().trim() ?? '';
+        final status = _valueOf(item, 'Status', 'status');
         return status == 'সক্রিয়' || status == 'চলমান';
       }
 
       bool isActiveContract(dynamic item) {
-        final status = (item is Map ? item['Status'] : null)
-                ?.toString().trim() ??
-            'চলমান';
-        return !['সম্পন্ন', 'বাতিল', 'cancelled', 'completed']
-            .contains(status.toLowerCase());
+        final status =
+            _valueOf(item, 'Status', 'status').toLowerCase();
+
+        return ![
+          'সম্পন্ন',
+          'বাতিল',
+          'cancelled',
+          'completed',
+        ].contains(status);
       }
 
       final myTx = transactions.where((tx) {
         if (tx is! Map) return false;
-        return (tx['MemberName'] ?? '').toString().trim() == name.trim();
+
+        return _valueOf(tx, 'MemberName', 'memberName') ==
+            name.trim();
       }).toList();
 
       double tempDeposit = 0.0;
       double tempIncome = 0.0;
+
       for (final tx in myTx) {
-        if (tx is! Map || tx['Status'] != 'Paid') continue;
-        final amount = amountOf(tx['Amount']);
-        if (tx['Type'] == 'জমা' || tx['Type'] == 'বিলম্ব ফী') {
+        if (tx is! Map) continue;
+
+        final status = _valueOf(tx, 'Status', 'status');
+
+        if (status != 'Paid') continue;
+
+        final amount = _amountOf(
+          tx['Amount'] ?? tx['amount'],
+        );
+
+        final type = _valueOf(tx, 'Type', 'type');
+
+        if (type == 'জমা' || type == 'বিলম্ব ফী') {
           tempDeposit += amount;
         }
-        if (tx['Type'] == 'আয়') tempIncome += amount;
+
+        if (type == 'আয়') {
+          tempIncome += amount;
+        }
       }
 
       double tempInvestment = 0.0;
       double totalProjectProfit = 0.0;
+
       int tempActiveProjects = 0;
+
       final myInv = <dynamic>[];
+
       for (final inv in investments) {
         if (inv is! Map) continue;
-        tempInvestment += amountOf(inv['InvestAmount']);
-        totalProjectProfit += amountOf(inv['ProfitAmount']);
-        if (isActiveInvestment(inv)) tempActiveProjects++;
+
+        tempInvestment += _amountOf(
+          inv['InvestAmount'] ?? inv['investAmount'],
+        );
+
+        totalProjectProfit += _amountOf(
+          inv['ProfitAmount'] ?? inv['profitAmount'],
+        );
+
+        if (isActiveInvestment(inv)) {
+          tempActiveProjects++;
+        }
+
         myInv.add(inv);
       }
 
       double installmentProfit = 0.0;
       int activeInstallments = 0;
+
       for (final contract in contracts) {
         if (contract is! Map) continue;
-        final cost = amountOf(contract['CostPrice']);
-        final sale = amountOf(contract['SalePrice']);
+
+        final cost = _amountOf(
+          contract['CostPrice'] ?? contract['costPrice'],
+        );
+
+        final sale = _amountOf(
+          contract['SalePrice'] ?? contract['salePrice'],
+        );
+
         installmentProfit +=
             (sale - cost).clamp(0.0, double.infinity).toDouble();
-        if (isActiveContract(contract)) activeInstallments++;
+
+        if (isActiveContract(contract)) {
+          activeInstallments++;
+        }
       }
 
       final memberCount = members.length;
-      final totalExpectedProfit = totalProjectProfit + installmentProfit;
+
+      final totalExpectedProfit =
+          totalProjectProfit + installmentProfit;
+
       final equalMemberProfit = memberCount > 0
           ? totalExpectedProfit / memberCount
           : 0.0;
 
       if (!mounted) return;
+
       setState(() {
         totalMembers = memberCount;
         myTransactions = myTx.reversed.toList();
         totalDeposit = tempDeposit;
         myIncome = tempIncome;
         totalInvestment = tempInvestment;
-        activeProjects = tempActiveProjects + activeInstallments;
+        activeProjects =
+            tempActiveProjects + activeInstallments;
         myInvestments = myInv;
         myProfitShare = equalMemberProfit;
         isLoadingStats = false;
       });
     } catch (e) {
       if (!mounted) return;
+
       setState(() => isLoadingStats = false);
+
       debugPrint('MoreScreen stats load failed: $e');
     }
   }
 
-  Future<void> _pickAndUploadProfilePic() async {
-    final ImagePicker picker = ImagePicker();
+  void _showMessage(
+    String message, {
+    bool isError = false,
+  }) {
+    if (!mounted) return;
 
-    final XFile? image = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 10,
-      maxWidth: 200,
-      maxHeight: 200,
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : Colors.green,
+      ),
     );
+  }
 
-    if (image != null) {
-      if (!mounted) return;
+  Future<void> _pickAndUploadProfilePic() async {
+    if (isUploading) return;
+
+    try {
+      final ImagePicker picker = ImagePicker();
+
+      final XFile? image = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 10,
+        maxWidth: 200,
+        maxHeight: 200,
+      );
+
+      if (image == null || !mounted) return;
+
       setState(() => isUploading = true);
 
-      List<int> imageBytes = await image.readAsBytes();
+      final imageBytes = await image.readAsBytes();
 
-      String base64String = base64Encode(imageBytes);
-      String base64Data = "data:image/jpeg;base64,$base64String";
+      final base64String = base64Encode(imageBytes);
+      final base64Data = "data:image/jpeg;base64,$base64String";
 
-      var res = await ApiService.updateProfilePic(
+      final res = await ApiService.updateProfilePic(
         phone: phone,
         base64: base64Data,
       );
@@ -193,114 +289,264 @@ class _MoreScreenState extends State<MoreScreen> {
       if (res['status'] == "success" ||
           res['message'] == "Updated" ||
           res['message'].toString().contains("302")) {
-        var members = await ApiService.getAllMembers();
+        final members = await ApiService.getAllMembers();
 
         if (members is List) {
-          String cleanPhone =
-              phone.startsWith('0') ? phone.substring(1) : phone;
+          String cleanPhone(String value) {
+            final digits = value.replaceAll(RegExp(r'\D'), '');
+            return digits.startsWith('0')
+                ? digits.substring(1)
+                : digits;
+          }
 
-          var myData = members.firstWhere(
+          final myData = members.cast<dynamic>().firstWhere(
             (m) {
-              String mPhone = m['Phone'].toString();
-              if (mPhone.startsWith('0')) {
-                mPhone = mPhone.substring(1);
-              }
-              return mPhone == cleanPhone;
+              if (m is! Map) return false;
+
+              final memberPhone =
+                  (m['Phone'] ?? m['phone'] ?? '').toString();
+
+              return cleanPhone(memberPhone) == cleanPhone(phone);
             },
             orElse: () => null,
           );
 
-          if (myData != null && myData['ProfilePicUrl'] != null) {
-            SharedPreferences prefs =
-                await SharedPreferences.getInstance();
+          if (myData != null) {
+            final pic = myData is Map
+                ? (myData['ProfilePicUrl'] ??
+                        myData['profilePicUrl'])
+                    ?.toString()
+                : null;
 
-            String newPicUrl =
-                "${myData['ProfilePicUrl']}&t=${DateTime.now().millisecondsSinceEpoch}";
+            if (pic != null && pic.isNotEmpty) {
+              final prefs =
+                  await SharedPreferences.getInstance();
 
-            await prefs.setString('userPic', newPicUrl);
+              final newPicUrl =
+                  "$pic&t=${DateTime.now().millisecondsSinceEpoch}";
 
-            if (!mounted) return;
-            setState(() => profilePicUrl = newPicUrl);
+              await prefs.setString('userPic', newPicUrl);
+
+              if (!mounted) return;
+
+              setState(() => profilePicUrl = newPicUrl);
+            }
           }
         }
 
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("প্রোফাইল ছবি আপডেট হয়েছে!"),
-            backgroundColor: Colors.green,
-          ),
-        );
+        _showMessage("প্রোফাইল ছবি আপডেট হয়েছে!");
       } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("ছবি আপলোডে সমস্যা হয়েছে!"),
-            backgroundColor: Colors.red,
-          ),
+        _showMessage(
+          res['message']?.toString() ?? "ছবি আপলোডে সমস্যা হয়েছে!",
+          isError: true,
         );
       }
-
-      if (!mounted) return;
-      setState(() => isUploading = false);
+    } catch (e) {
+      _showMessage(
+        "ছবি আপলোড করা যায়নি: $e",
+        isError: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isUploading = false);
+      }
     }
   }
 
-  void _logout() async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('isLoggedIn', false);
+  Future<void> _logout() async {
+    try {
+      await ApiService.logout();
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const LoginScreen(),
-      ),
-      (route) => false,
-    );
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const LoginScreen(),
+        ),
+        (route) => false,
+      );
+    } catch (e) {
+      _showMessage(
+        "লগআউট করা যায়নি: $e",
+        isError: true,
+      );
+    }
   }
 
   void _showPinChangeDialog() {
-    TextEditingController oldPinController = TextEditingController();
-    TextEditingController newPinController = TextEditingController();
-    TextEditingController confirmPinController = TextEditingController();
+    final oldPinController = TextEditingController();
+    final newPinController = TextEditingController();
+    final confirmPinController = TextEditingController();
 
-    String currentDbPin = "";
+    bool isSaving = false;
+    bool obscureOld = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> submitPin() async {
+            if (isSaving) return;
+
+            final oldPin = oldPinController.text.trim();
+            final newPin = newPinController.text.trim();
+            final confirmPin =
+                confirmPinController.text.trim();
+
+            if (!RegExp(r'^\d{4,10}$').hasMatch(oldPin)) {
+              _showMessage(
+                "পুরোনো PIN ৪ থেকে ১০ ডিজিটের হতে হবে।",
+                isError: true,
+              );
+              return;
+            }
+
+            if (!RegExp(r'^\d{4,10}$').hasMatch(newPin)) {
+              _showMessage(
+                "নতুন PIN ৪ থেকে ১০ ডিজিটের হতে হবে!",
+                isError: true,
+              );
+              return;
+            }
+
+            if (RegExp(r'^(\d)\1{3,9}$').hasMatch(newPin)) {
+              _showMessage(
+                "একই সংখ্যা বারবার ব্যবহার করা যাবে না!",
+                isError: true,
+              );
+              return;
+            }
+
+            if (newPin == oldPin) {
+              _showMessage(
+                "নতুন PIN পুরোনো PIN থেকে আলাদা হতে হবে।",
+                isError: true,
+              );
+              return;
+            }
+
+            if (newPin != confirmPin) {
+              _showMessage(
+                "নতুন PIN এবং কনফার্ম PIN মিলছে না!",
+                isError: true,
+              );
+              return;
+            }
+
+            setDialogState(() => isSaving = true);
+
+            try {
+              // পুরোনো PIN Worker-এ পাঠানো হবে।
+              // Firestore-এর PIN field থেকে যাচাই করা হবে না।
+              final res = await ApiService.updatePin(
+                phone: phone,
+                oldPin: oldPin,
+                newPin: newPin,
+              );
+
+              if (!mounted || !dialogContext.mounted) return;
+
+              if (res['status'] == 'success') {
+                Navigator.pop(dialogContext);
+
+                _showMessage("PIN সফলভাবে আপডেট হয়েছে!");
+              } else {
+                setDialogState(() => isSaving = false);
+
+                _showMessage(
+                  res['message']?.toString() ??
+                      "PIN পরিবর্তন করা যায়নি।",
+                  isError: true,
+                );
+              }
+            } catch (e) {
+              if (!dialogContext.mounted) return;
+
+              setDialogState(() => isSaving = false);
+
+              _showMessage(
+                "PIN পরিবর্তন করা যায়নি: $e",
+                isError: true,
+              );
+            }
+          }
+
           return AlertDialog(
-            title: const Text("পিন পরিবর্তন করুন"),
+            title: const Text("PIN পরিবর্তন করুন"),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextField(
                     controller: oldPinController,
-                    obscureText: true,
+                    obscureText: obscureOld,
                     keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: "পুরোনো পিন"),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: newPinController,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: "নতুন পিন (৪-১০ ডিজিট)",
+                    maxLength: 10,
+                    decoration: InputDecoration(
+                      labelText: "পুরোনো PIN",
+                      counterText: "",
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureOld
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setDialogState(
+                            () => obscureOld = !obscureOld,
+                          );
+                        },
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newPinController,
+                    obscureText: obscureNew,
+                    keyboardType: TextInputType.number,
+                    maxLength: 10,
+                    decoration: InputDecoration(
+                      labelText: "নতুন PIN (৪-১০ ডিজিট)",
+                      counterText: "",
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureNew
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setDialogState(
+                            () => obscureNew = !obscureNew,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: confirmPinController,
-                    obscureText: true,
+                    obscureText: obscureConfirm,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: "নতুন পিন কনফার্ম করুন",
+                    maxLength: 10,
+                    decoration: InputDecoration(
+                      labelText: "নতুন PIN কনফার্ম করুন",
+                      counterText: "",
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureConfirm
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () {
+                          setDialogState(
+                            () => obscureConfirm = !obscureConfirm,
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -308,120 +554,32 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: isSaving
+                    ? null
+                    : () => Navigator.pop(dialogContext),
                 child: const Text("বাতিল"),
               ),
               ElevatedButton(
-                onPressed: () async {
-                  String oldPin = oldPinController.text.trim();
-                  String newPin = newPinController.text.trim();
-                  String confirmPin =
-                      confirmPinController.text.trim();
-
-                  if (newPin.length < 4 || newPin.length > 10) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          "নতুন পিন ৪ থেকে ১০ ডিজিটের হতে হবে!",
+                onPressed: isSaving ? null : submitPin,
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
                         ),
-                        backgroundColor: Colors.orange,
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (RegExp(r'^(\d)\1{3,9}$').hasMatch(newPin)) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          "একই সংখ্যা বারবার ব্যবহার করা যাবে না!",
-                        ),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (newPin != confirmPin) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          "নতুন পিন এবং কনফার্ম পিন মিলছে না!",
-                        ),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                    return;
-                  }
-
-                  setDialogState(() {});
-
-                  var members = await ApiService.getAllMembers();
-
-                  if (members is List) {
-                    String cleanPhone = phone.startsWith('0')
-                        ? phone.substring(1)
-                        : phone;
-
-                    var myData = members.firstWhere(
-                      (m) {
-                        String mPhone = m['Phone'].toString();
-                        if (mPhone.startsWith('0')) {
-                          mPhone = mPhone.substring(1);
-                        }
-                        return mPhone == cleanPhone;
-                      },
-                      orElse: () => null,
-                    );
-
-                    if (myData != null) {
-                      currentDbPin = myData['PIN'].toString();
-                    }
-                  }
-
-                  if (oldPin != currentDbPin) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("পুরোনো পিনটি সঠিক নয়!"),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                    return;
-                  }
-
-                  var res = await ApiService.updatePin(
-                    phone: phone,
-                    newPin: newPin,
-                  );
-
-                  if (res['status'] == 'success' ||
-                      res['message'] == "Updated" ||
-                      res['message'].toString().contains("302")) {
-                    if (!mounted) return;
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("পিন সফলভাবে আপডেট হয়েছে!"),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  } else {
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text("পিন আপডেটে সমস্যা হয়েছে!"),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                },
-                child: const Text("সেভ"),
+                      )
+                    : const Text("সেভ"),
               ),
             ],
           );
         },
       ),
-    );
+    ).then((_) {
+      oldPinController.dispose();
+      newPinController.dispose();
+      confirmPinController.dispose();
+    });
   }
 
   void _showHistoryDialog(
@@ -457,12 +615,18 @@ class _MoreScreenState extends State<MoreScreen> {
             const Divider(),
             Expanded(
               child: data.isEmpty
-                  ? const Center(child: Text("কোনো ডেটা নেই"))
+                  ? const Center(
+                      child: Text("কোনো ডেটা নেই"),
+                    )
                   : ListView.builder(
                       controller: scrollController,
                       itemCount: data.length,
                       itemBuilder: (context, index) {
-                        var item = data[index];
+                        final item = data[index];
+
+                        if (item is! Map) {
+                          return const SizedBox.shrink();
+                        }
 
                         if (isInvestment) {
                           return ListTile(
@@ -471,35 +635,50 @@ class _MoreScreenState extends State<MoreScreen> {
                               color: Color(0xFF142F52),
                             ),
                             title: Text(
-                              item['ProjectName'].toString(),
+                              (item['ProjectName'] ??
+                                      item['projectName'] ??
+                                      '')
+                                  .toString(),
                             ),
                             subtitle: Text(
-                              "৳ ${item['InvestAmount']} | লাভ: ৳ ${item['ProfitAmount']}",
+                              "৳ ${item['InvestAmount'] ?? item['investAmount'] ?? 0} | লাভ: ৳ ${item['ProfitAmount'] ?? item['profitAmount'] ?? 0}",
                             ),
                             trailing: Text(
-                              item['Status'].toString(),
-                            ),
-                          );
-                        } else {
-                          return ListTile(
-                            leading: Icon(
-                              item['Type'] == 'জমা'
-                                  ? Icons.arrow_downward
-                                  : Icons.arrow_upward,
-                              color: item['Type'] == 'জমা'
-                                  ? Colors.green
-                                  : Colors.red,
-                            ),
-                            title: Text(item['Type'].toString()),
-                            subtitle: Text(item['Note'].toString()),
-                            trailing: Text(
-                              "৳ ${item['Amount']}",
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
+                              (item['Status'] ??
+                                      item['status'] ??
+                                      '')
+                                  .toString(),
                             ),
                           );
                         }
+
+                        final type =
+                            (item['Type'] ?? item['type'] ?? '')
+                                .toString();
+
+                        return ListTile(
+                          leading: Icon(
+                            type == 'জমা'
+                                ? Icons.arrow_downward
+                                : Icons.arrow_upward,
+                            color: type == 'জমা'
+                                ? Colors.green
+                                : Colors.red,
+                          ),
+                          title: Text(type),
+                          subtitle: Text(
+                            (item['Note'] ??
+                                    item['note'] ??
+                                    '')
+                                .toString(),
+                          ),
+                          trailing: Text(
+                            "৳ ${item['Amount'] ?? item['amount'] ?? 0}",
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        );
                       },
                     ),
             ),
@@ -532,6 +711,7 @@ class _MoreScreenState extends State<MoreScreen> {
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
+
                   return const Center(
                     child: CircularProgressIndicator(
                       color: Colors.white,
@@ -566,12 +746,15 @@ class _MoreScreenState extends State<MoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    bool isDark = Theme.of(context).brightness == Brightness.dark;
-    double displayTotalProfit = myProfitShare;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark;
+
+    final displayTotalProfit = myProfitShare;
 
     return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
+      backgroundColor: isDark
+          ? const Color(0xFF121212)
+          : const Color(0xFFF5F7FA),
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -584,7 +767,7 @@ class _MoreScreenState extends State<MoreScreen> {
                   colors: [
                     Color(0xFF0D1F3C),
                     Color(0xFF142F52),
-                    Color(0xFF1B3B66)
+                    Color(0xFF1B3B66),
                   ],
                 ),
                 borderRadius: BorderRadius.only(
@@ -616,7 +799,10 @@ class _MoreScreenState extends State<MoreScreen> {
                                     fit: BoxFit.cover,
                                     loadingBuilder:
                                         (context, child, progress) {
-                                      if (progress == null) return child;
+                                      if (progress == null) {
+                                        return child;
+                                      }
+
                                       return const Center(
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
@@ -685,7 +871,7 @@ class _MoreScreenState extends State<MoreScreen> {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          role == 'Admin' ? "অ্যাডমিন" : "সাধারণ সদস্য",
+                          _isAdmin ? "অ্যাডমিন" : "সাধারণ সদস্য",
                           style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 14,
@@ -697,12 +883,15 @@ class _MoreScreenState extends State<MoreScreen> {
                 ],
               ),
             ),
+
             Transform.translate(
               offset: const Offset(0, -15),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15),
                 child: isLoadingStats
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(
+                        child: CircularProgressIndicator(),
+                      )
                     : Column(
                         children: [
                           Container(
@@ -712,7 +901,7 @@ class _MoreScreenState extends State<MoreScreen> {
                               gradient: const LinearGradient(
                                 colors: [
                                   Color(0xFF0D1F3C),
-                                  Color(0xFF142F52)
+                                  Color(0xFF142F52),
                                 ],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
@@ -724,7 +913,7 @@ class _MoreScreenState extends State<MoreScreen> {
                                       .withOpacity(.25),
                                   blurRadius: 14,
                                   offset: const Offset(0, 6),
-                                )
+                                ),
                               ],
                             ),
                             child: Row(
@@ -762,9 +951,12 @@ class _MoreScreenState extends State<MoreScreen> {
                                         : Icons.visibility_off,
                                     color: Colors.white,
                                   ),
-                                  onPressed: () => setState(
-                                    () => _showInvestment = !_showInvestment,
-                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _showInvestment =
+                                          !_showInvestment;
+                                    });
+                                  },
                                 ),
                               ],
                             ),
@@ -777,7 +969,13 @@ class _MoreScreenState extends State<MoreScreen> {
                                   onTap: () => _showHistoryDialog(
                                     "আমার লাভের হিস্ট্রি",
                                     myTransactions
-                                        .where((tx) => tx['Type'] == 'আয়')
+                                        .where(
+                                          (tx) =>
+                                              tx is Map &&
+                                              (tx['Type'] ??
+                                                      tx['type']) ==
+                                                  'আয়',
+                                        )
                                         .toList(),
                                     false,
                                   ),
@@ -796,12 +994,15 @@ class _MoreScreenState extends State<MoreScreen> {
                                   onTap: () => _showHistoryDialog(
                                     "আমার জমার হিস্ট্রি",
                                     myTransactions
-                                        .where(
-                                          (tx) =>
-                                              tx['Type'] == 'জমা' ||
-                                              tx['Type'] == 'বিলম্ব ফী',
-                                        )
-                                        .toList(),
+                                        .where((tx) {
+                                          if (tx is! Map) return false;
+
+                                          final type =
+                                              tx['Type'] ?? tx['type'];
+
+                                          return type == 'জমা' ||
+                                              type == 'বিলম্ব ফী';
+                                        }).toList(),
                                     false,
                                   ),
                                   child: _buildStatCard(
@@ -837,8 +1038,7 @@ class _MoreScreenState extends State<MoreScreen> {
               ),
             ),
 
-            // Firebase Migration Preview: শুধু Admin দেখতে পারবেন।
-            if (role.trim().toLowerCase() == 'admin')
+            if (_isAdmin)
               _buildMenuTile(
                 Icons.cloud_sync_outlined,
                 "Firebase Migration Preview",
@@ -846,7 +1046,8 @@ class _MoreScreenState extends State<MoreScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const MigrationPreviewScreen(),
+                      builder: (_) =>
+                          const MigrationPreviewScreen(),
                     ),
                   );
                 },
@@ -859,11 +1060,13 @@ class _MoreScreenState extends State<MoreScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => const AdvancedFeaturesScreen(),
+                    builder: (_) =>
+                        const AdvancedFeaturesScreen(),
                   ),
                 );
               },
             ),
+
             _buildMenuTile(
               Icons.notifications_none,
               "নোটিফিকেশন সেটিংস",
@@ -871,16 +1074,19 @@ class _MoreScreenState extends State<MoreScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (c) => const AppSettingsScreen(),
+                    builder: (c) =>
+                        const AppSettingsScreen(),
                   ),
                 );
               },
             ),
+
             _buildMenuTile(
               Icons.security,
               "সুরক্ষা ও গোপনীয়তা (পিন)",
               _showPinChangeDialog,
             ),
+
             SwitchListTile(
               secondary: const Icon(
                 Icons.dark_mode,
@@ -888,7 +1094,9 @@ class _MoreScreenState extends State<MoreScreen> {
               ),
               title: const Text(
                 "ডার্ক মোড",
-                style: TextStyle(fontWeight: FontWeight.w500),
+                style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               value: themeNotifier.value == ThemeMode.dark,
               activeColor: const Color(0xFF00796B),
@@ -896,11 +1104,13 @@ class _MoreScreenState extends State<MoreScreen> {
                 themeNotifier.value =
                     val ? ThemeMode.dark : ThemeMode.light;
 
-                SharedPreferences prefs =
+                final prefs =
                     await SharedPreferences.getInstance();
+
                 await prefs.setBool('isDarkMode', val);
               },
             ),
+
             _buildMenuTile(
               Icons.info_outline,
               "অ্যাপ সম্পর্কে",
@@ -915,9 +1125,14 @@ class _MoreScreenState extends State<MoreScreen> {
                 );
               },
             ),
+
             const SizedBox(height: 20),
+
             ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
+              leading: const Icon(
+                Icons.logout,
+                color: Colors.red,
+              ),
               title: const Text(
                 "লগআউট",
                 style: TextStyle(
@@ -927,6 +1142,7 @@ class _MoreScreenState extends State<MoreScreen> {
               ),
               onTap: _logout,
             ),
+
             const SizedBox(height: 40),
           ],
         ),
@@ -986,10 +1202,15 @@ class _MoreScreenState extends State<MoreScreen> {
     VoidCallback onTap,
   ) {
     return ListTile(
-      leading: Icon(icon, color: Colors.blueGrey),
+      leading: Icon(
+        icon,
+        color: Colors.blueGrey,
+      ),
       title: Text(
         title,
-        style: const TextStyle(fontWeight: FontWeight.w500),
+        style: const TextStyle(
+          fontWeight: FontWeight.w500,
+        ),
       ),
       trailing: const Icon(
         Icons.arrow_forward_ios,
