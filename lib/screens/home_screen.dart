@@ -1622,194 +1622,198 @@ class HomeContentState extends State<HomeContent> {
             const SizedBox(height: 15),
 
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: GridView.count(
-                crossAxisCount: 3,
+                crossAxisCount: 4,
                 shrinkWrap: true,
-                physics:
-                    const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 11,
-                crossAxisSpacing: 11,
-                childAspectRatio: 0.98,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 8,
+                childAspectRatio: 0.92,
                 children: [
-                  InkWell(
+                  // Row 1
+                  _buildQuickAccessItem(
+                    icon: Icons.people_rounded,
+                    label: 'সদস্য',
+                    color: Colors.blue,
+                    isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const MembersScreen()),
+                    ),
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.person_add_alt_1_rounded,
+                    label: 'সদস্য যোগ',
+                    color: Colors.green,
+                    isDark: isDark,
+                    onTap: isAdmin
+                        ? () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AddMemberScreen(),
+                              ),
+                            )
+                        : null,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.groups_rounded,
+                    label: 'কমিটি',
+                    color: Colors.orange,
+                    isDark: isDark,
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (c) => const MembersScreen(),
+                        builder: (_) => CommitteeScreen(userRole: userRole),
                       ),
                     ),
-                    borderRadius: BorderRadius.circular(15),
-                    child: _buildModuleIcon(
-                      Icons.people,
-                      "সদস্য",
-                      Colors.blue,
-                      isDark,
-                    ),
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.assignment_ind_rounded,
+                    label: 'দায়িত্ব',
+                    color: Colors.purple,
+                    isDark: isDark,
                   ),
 
-                  // শুধু Admin সদস্য যোগ করতে পারবে।
-
-                  if (isAdmin)
-                    InkWell(
-                      onTap: () => Navigator.push(
+                  // Row 2
+                  _buildQuickAccessItem(
+                    icon: Icons.account_balance_wallet_rounded,
+                    label: 'মুরাবাহা',
+                    color: Colors.blueAccent,
+                    isDark: isDark,
+                    onTap: () async {
+                      await Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (c) =>
-                              const AddMemberScreen(),
-                        ),
-                      ),
-                      borderRadius: BorderRadius.circular(15),
-                      child: _buildModuleIcon(
-                        Icons.person_add,
-                        "সদস্য যোগ",
-                        Colors.green,
-                        isDark,
-                      ),
-                    ),
-
-                  InkWell(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (c) =>
-                            CommitteeScreen(userRole: userRole),
-                      ),
-                    ),
-                    child: _buildModuleIcon(
-                      Icons.group,
-                      "কমিটি",
-                      Colors.orange,
-                      isDark,
-                    ),
-                  ),
-
-                  _buildModuleIcon(
-                    Icons.assignment_ind,
-                    "দায়িত্ব",
-                    Colors.purple,
-                    isDark,
-                  ),
-
-                  _buildModuleIcon(
-                    Icons.pie_chart,
-                    "শেয়ার",
-                    Colors.deepPurple,
-                    isDark,
-                  ),
-
-                  // স্যালারি মডিউল
-                  InkWell(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (c) => const SalaryScreen(),
-                      ),
-                    ),
-                    child: _buildModuleIcon(
-                      Icons.payments_rounded,
-                      "স্যালারি",
-                      Colors.green,
-                      isDark,
-                    ),
-                  ),
-
-                  InkWell(
-                    onTap: () async {
-                      await Navigator.push(context, MaterialPageRoute(builder: (c) => InstallmentProductScreen(userRole: userRole)));
-                      if (mounted) fetchDashboardData(forceRefresh: true);
-                    },
-                    child: _buildModuleIcon(
-                      Icons.account_balance_wallet,
-                      "কিস্তিতে পণ্য",
-                      Colors.blueAccent,
-                      isDark,
-                    ),
-                  ),
-
-                  InkWell(
-                    onTap: () async {
-                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const LossProjectScreen()));
-                      if (mounted) fetchDashboardData(forceRefresh: true);
-                    },
-                    child: _buildModuleIcon(Icons.trending_down, 'লস প্রজেক্ট', Colors.redAccent, isDark),
-                  ),
-
-                  InkWell(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (c) => const BankScreen(),
-                      ),
-                    ),
-                    child: _buildModuleIcon(
-                      Icons.account_balance,
-                      "ব্যাংক",
-                      Colors.lightBlue,
-                      isDark,
-                    ),
-                  ),
-
-                  _buildModuleIcon(
-                    Icons.receipt,
-                    "ভাউচার",
-                    Colors.blue,
-                    isDark,
-                  ),
-
-                  _buildModuleIcon(
-                    Icons.fact_check,
-                    "অনুমোদন",
-                    Colors.green,
-                    isDark,
-                  ),
-
-                  _buildModuleIcon(
-                    Icons.point_of_sale,
-                    "ক্যাশ ক্রজিং",
-                    Colors.orange,
-                    isDark,
-                  ),
-
-                  InkWell(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (c) => const NoticeScreen(),
-                      ),
-                    ),
-                    child: _buildModuleIcon(
-                      Icons.campaign,
-                      "নোটিশ",
-                      Colors.deepOrange,
-                      isDark,
-                    ),
-                  ),
-
-                  // ২. স্টক মডিউলের পুরানো অংশটি সম্পূর্ণ বদলে দিন:
-                  InkWell(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => StockScreen(userRole: userRole),
+                          builder: (_) =>
+                              InstallmentProductScreen(userRole: userRole),
                         ),
                       );
+                      if (mounted) fetchDashboardData(forceRefresh: true);
                     },
-                    borderRadius: BorderRadius.circular(15),
-                    child: _buildModuleIcon(
-                      Icons.inventory_2_rounded,
-                      "স্টক",
-                      Colors.purple,
-                      isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.volunteer_activism_rounded,
+                    label: 'কর্জে হাসানা',
+                    color: Colors.teal,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.storefront_rounded,
+                    label: 'ডিলারশিপ',
+                    color: Colors.deepOrange,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.inventory_2_rounded,
+                    label: 'স্টক পন্য',
+                    color: Colors.purple,
+                    isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => StockScreen(userRole: userRole),
+                      ),
                     ),
                   ),
 
-                  _buildModuleIcon(
-                    Icons.people_outline,
-                    "পরিচালক",
-                    Colors.blue,
-                    isDark,
+                  // Row 3
+                  _buildQuickAccessItem(
+                    icon: Icons.payments_rounded,
+                    label: 'স্যালারি',
+                    color: Colors.green,
+                    isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SalaryScreen()),
+                    ),
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.trending_down_rounded,
+                    label: 'লস প্রজেক্ট',
+                    color: Colors.redAccent,
+                    isDark: isDark,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LossProjectScreen(),
+                        ),
+                      );
+                      if (mounted) fetchDashboardData(forceRefresh: true);
+                    },
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.pie_chart_rounded,
+                    label: 'শেয়ার ক্রয়',
+                    color: Colors.deepPurple,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.account_balance_rounded,
+                    label: 'ব্যাংক',
+                    color: Colors.lightBlue,
+                    isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const BankScreen()),
+                    ),
+                  ),
+
+                  // Row 4
+                  _buildQuickAccessItem(
+                    icon: Icons.language_rounded,
+                    label: 'অনলাইন ব্যবসা',
+                    color: Colors.indigo,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: null,
+                    label: 'Empty',
+                    color: Colors.grey,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: null,
+                    label: 'Empty',
+                    color: Colors.grey,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: null,
+                    label: 'Empty',
+                    color: Colors.grey,
+                    isDark: isDark,
+                  ),
+
+                  // Row 5
+                  _buildQuickAccessItem(
+                    icon: Icons.campaign_rounded,
+                    label: 'বিজ্ঞপ্তি',
+                    color: Colors.deepOrange,
+                    isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const NoticeScreen()),
+                    ),
+                  ),
+                  _buildQuickAccessItem(
+                    icon: null,
+                    label: 'Empty',
+                    color: Colors.grey,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: null,
+                    label: 'Empty',
+                    color: Colors.grey,
+                    isDark: isDark,
+                  ),
+                  _buildQuickAccessItem(
+                    icon: Icons.badge_rounded,
+                    label: 'কর্মী প্রফাইল',
+                    color: Colors.cyan,
+                    isDark: isDark,
                   ),
                 ],
               ),
@@ -2306,25 +2310,64 @@ class HomeContentState extends State<HomeContent> {
     );
   }
 
-  Widget _buildModuleIcon(
-    IconData icon,
-    String label,
-    Color color,
-    bool isDark,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF20283A) : color.withOpacity(.075),
-        borderRadius: BorderRadius.circular(19),
-        border: Border.all(color: color.withOpacity(.14)),
-        boxShadow: [BoxShadow(color: color.withOpacity(.055), blurRadius: 10, offset: const Offset(0, 4))],
+  Widget _buildQuickAccessItem({
+    required IconData? icon,
+    required String label,
+    required Color color,
+    required bool isDark,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF20283A)
+                  : color.withOpacity(icon == null ? .035 : .075),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: color.withOpacity(icon == null ? .10 : .16),
+              ),
+              boxShadow: [
+                if (icon != null)
+                  BoxShadow(
+                    color: color.withOpacity(.055),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+              ],
+            ),
+            child: icon == null
+                ? null
+                : Icon(icon, color: color, size: 25),
+          ),
+          const SizedBox(height: 5),
+          SizedBox(
+            width: double.infinity,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: isDark
+                    ? Colors.white
+                    : const Color(0xFF263247),
+              ),
+            ),
+          ),
+        ],
       ),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Container(width: 48, height: 48, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(15)), child: Icon(icon, color: color, size: 28)),
-        const SizedBox(height: 8),
-        Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isDark ? Colors.white : const Color(0xFF263247))),
-      ]),
     );
   }
 
