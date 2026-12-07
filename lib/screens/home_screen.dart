@@ -37,6 +37,8 @@ import 'pledge_documents_screen.dart';
 // ১. Import যোগ করুন — অন্য screen import-এর পাশে:
 import 'stock_screen.dart';
 import 'dealership_dashboard_page.dart';
+import 'online_business_page.dart';
+import 'qard_hasan_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -1698,6 +1700,15 @@ class HomeContentState extends State<HomeContent> {
                     label: 'কর্জে হাসানা',
                     color: Colors.teal,
                     isDark: isDark,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => QardHasanScreen(userRole: userRole),
+                        ),
+                      );
+                      if (mounted) fetchDashboardData(forceRefresh: true);
+                    },
                   ),
                   _buildQuickAccessItem(
                     icon: Icons.storefront_rounded,
@@ -1776,6 +1787,19 @@ class HomeContentState extends State<HomeContent> {
                     label: 'অনলাইন ব্যবসা',
                     color: Colors.indigo,
                     isDark: isDark,
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => OnlineBusinessPage(
+                            isAdmin: isAdmin,
+                            businessName: 'অনলাইন ব্যবসা',
+                            userName: userName,
+                          ),
+                        ),
+                      );
+                      if (mounted) fetchDashboardData(forceRefresh: true);
+                    },
                   ),
                   _buildQuickAccessItem(
                     icon: null,
