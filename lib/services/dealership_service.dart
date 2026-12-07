@@ -119,27 +119,29 @@ class DealershipService {
   /// Writes only real cash movements to the central ledger:
   /// purchase = expense (decreases total assets), sale = income (increases).
   /// Credit portions are posted only when the customer/supplier pays later.
-  static Future<void> _writeMainLedger(
-    Transaction transaction,
+  static void _writeMainLedger(
+    Transaction firestoreTransaction,
     String tradeId,
+    String tradeType,
+    String partyName,
     double amount,
     DateTime date,
     String note,
-  ) async {
+  ) {
     if (amount <= 0) return;
 
-    final type = _ledgerType(text(transaction['type']));
-    if (type == null) return;
+    final ledgerType = _ledgerType(tradeType);
+    if (ledgerType == null) return;
 
     final ledgerId = 'dealership_${tradeId}_initial';
     final ledgerRef = _db.collection(_mainTransactions).doc(ledgerId);
-    transaction.set(ledgerRef, _ledgerRecord(
+    firestoreTransaction.set(ledgerRef, _ledgerRecord(
       id: ledgerId,
-      type: type,
+      type: ledgerType,
       amount: amount,
       date: date,
       note: note,
-      partyName: text(transaction['partyName']),
+      partyName: partyName,
       sourceId: tradeId,
     ));
   }
@@ -284,7 +286,15 @@ class DealershipService {
         'updatedAt': FieldValue.serverTimestamp(),
       };
       transaction.set(tradeRef, tradeData);
-      await _writeMainLedger(transaction, id, paidAmount, now, '$type • $partyName • $note');
+      _writeMainLedger(
+        transaction,
+        id,
+        type,
+        partyName,
+        paidAmount,
+        now,
+        '$type • $partyName • $note',
+      );
     });
   }
 
