@@ -36,6 +36,7 @@ import '../services/stock_service.dart';
 import 'pledge_documents_screen.dart';
 // ১. Import যোগ করুন — অন্য screen import-এর পাশে:
 import 'stock_screen.dart';
+import 'dealership_dashboard_page.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -1703,6 +1704,15 @@ class HomeContentState extends State<HomeContent> {
                     label: 'ডিলারশিপ',
                     color: Colors.deepOrange,
                     isDark: isDark,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DealershipDashboardPage(
+                          isAdmin: isAdmin,
+                          userName: userName,
+                        ),
+                      ),
+                    ),
                   ),
                   _buildQuickAccessItem(
                     icon: Icons.inventory_2_rounded,
