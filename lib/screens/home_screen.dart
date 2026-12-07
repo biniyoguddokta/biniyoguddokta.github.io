@@ -210,6 +210,7 @@ class HomeContentState extends State<HomeContent> {
   String _userPhone = '';
 
   double cashInHand = 0.0;
+  double totalInvestment = 0.0;
   double todayDeposit = 0.0;
   double todayExpense = 0.0;
   double thisMonthCollection = 0.0;
@@ -582,6 +583,7 @@ class HomeContentState extends State<HomeContent> {
 
         setState(() {
           cashInHand = tempCashInHand;
+          totalInvestment = tempTotalInvestment;
           todayDeposit = tempTodayDeposit;
           todayExpense = tempTodayExpense;
           thisMonthCollection = tempMonthCollection;
@@ -1328,6 +1330,26 @@ class HomeContentState extends State<HomeContent> {
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // বিসমিল্লাহির রহমানির রহিম — একদম সবার উপরে, হেডারেরও আগে
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0B3D27), Color(0xFF167A4C)]),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Text(
+                'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+
             // Premium header + brand identity
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
@@ -1377,26 +1399,6 @@ class HomeContentState extends State<HomeContent> {
                     ),
                   ),
                 ],
-              ),
-            ),
-
-            // বিসমিল্লাহির রহমানির রহিম — full width bar, sits above everything else
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0B3D27), Color(0xFF167A4C)]),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Text(
-                'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
               ),
             ),
 
@@ -1461,20 +1463,61 @@ class HomeContentState extends State<HomeContent> {
                   borderRadius: BorderRadius.circular(25),
                   boxShadow: [BoxShadow(color: const Color(0xFF0F2A4A).withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [const Text('মোট সম্পদ', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
-                        const SizedBox(height: 8),
-                        Text(_isBalanceVisible ? '৳ ${totalAssets.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
-                        const SizedBox(height: 8),
-                        const Text('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                      ]),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(children: const [Icon(Icons.trending_up_rounded, color: Colors.white, size: 48), SizedBox(height: 4), Icon(Icons.savings_rounded, color: Color(0xFFFFD36A), size: 34)]),
-                  ],
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // বাম অংশ: মোট সম্পদ
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [const Text('মোট সম্পদ', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
+                            const SizedBox(height: 8),
+                            Text(_isBalanceVisible ? '৳ ${totalAssets.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
+                            const SizedBox(height: 8),
+                            const Text('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                          ],
+                        ),
+                      ),
+
+                      // মাঝের বিভাজক রেখা
+                      Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: Colors.white.withOpacity(.18)),
+
+                      // ডান অংশ: উপরে মোট বিনিয়োগ, নিচে অবশিষ্ট জমা
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: const [Icon(Icons.trending_up_rounded, color: Color(0xFF9FE8C2), size: 15), SizedBox(width: 5), Flexible(child: Text('মোট বিনিয়োগ', style: TextStyle(color: Colors.white70, fontSize: 11), overflow: TextOverflow.ellipsis))]),
+                                  const SizedBox(height: 4),
+                                  Text(_isBalanceVisible ? '৳ ${totalInvestment.toStringAsFixed(0)}' : '••••••', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                            ),
+                            Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 8), color: Colors.white.withOpacity(.14)),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: const [Icon(Icons.savings_rounded, color: Color(0xFFFFD36A), size: 15), SizedBox(width: 5), Flexible(child: Text('অবশিষ্ট জমা', style: TextStyle(color: Colors.white70, fontSize: 11), overflow: TextOverflow.ellipsis))]),
+                                  const SizedBox(height: 4),
+                                  Text(_isBalanceVisible ? '৳ ${cashInHand.toStringAsFixed(0)}' : '••••••', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
