@@ -31,6 +31,7 @@ class _DealershipDashboardPageState extends State<DealershipDashboardPage> {
   List<Map<String, dynamic>> get _expenses => _data['expenses'] ?? [];
   double _n(dynamic v) => DealershipService.number(v);
   String _money(double v) => '৳ ${v.toStringAsFixed(2)}';
+  String text(dynamic value) => (value ?? '').toString();
 
   @override
   void initState() { super.initState(); _load(); }
