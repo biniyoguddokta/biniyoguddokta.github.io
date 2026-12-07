@@ -1380,16 +1380,89 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            // Purple premium total-assets hero card
+            // বিসমিল্লাহির রহমানির রহিম — full width bar, sits above everything else
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0B3D27), Color(0xFF167A4C)]),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Directionality(
+                textDirection: TextDirection.rtl,
+                child: Text(
+                  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+
+            // সূরা আল-বাকারা, আয়াত ২৮২ — ঋণ লিখে রাখার নির্দেশ
+            Container(
+              margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF04140D), Color(0xFF0B3D27), Color(0xFF167A4C)],
+                  stops: [0.0, 0.48, 1.0],
+                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [BoxShadow(color: const Color(0xFF0A3C23).withOpacity(.28), blurRadius: 16, offset: const Offset(0, 6))],
+              ),
+              child: Stack(
+                children: [
+                  Positioned(top: -24, right: -24, child: _softCircle(85)),
+                  Positioned(bottom: -28, left: -16, child: _softCircle(75)),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'হে মুমিনগণ! যখন তোমরা নির্দিষ্ট মেয়াদের জন্য ঋণের লেনদেন করো, তখন তা লিখে রাখো।',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFF9FE8C2),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.55,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'সূরা আল-বাকারা · আয়াত ২৮২',
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(.5),
+                            fontSize: 9.5,
+                            letterSpacing: .3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            // Navy premium total-assets hero card
             GestureDetector(
               onTap: _toggleBalance,
               child: Container(
                 margin: const EdgeInsets.fromLTRB(18, 10, 18, 16),
                 padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF6817D8), Color(0xFF3422C8), Color(0xFF7A20E8)]),
+                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0F2A4A), Color(0xFF1F4E8C), Color(0xFF2E6FBE)]),
                   borderRadius: BorderRadius.circular(25),
-                  boxShadow: [BoxShadow(color: const Color(0xFF5520C9).withOpacity(.25), blurRadius: 18, offset: const Offset(0, 9))],
+                  boxShadow: [BoxShadow(color: const Color(0xFF0F2A4A).withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
                 ),
                 child: Row(
                   children: [
@@ -2248,6 +2321,18 @@ class HomeContentState extends State<HomeContent> {
   }
 
   // ================= কাস্টম উইজেটসমূহ =================
+
+  // আয়াত কার্ডের হালকা ডেকোরেটিভ বৃত্ত
+  Widget _softCircle(double size) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withOpacity(0.04),
+      ),
+    );
+  }
 
   Widget _buildInfoCard(
     String title,
