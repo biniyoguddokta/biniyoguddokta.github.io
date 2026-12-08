@@ -24,16 +24,16 @@ class ReportService {
 
   static Future<SomitiReportData> load({bool forceRefresh = false}) async {
     if (!forceRefresh && _cache != null) return _cache!;
-    final prefs = await SharedPreferences.getInstance();
-    final token = (prefs.getString('authToken') ?? '').trim();
-    if (token.isEmpty) throw const ReportApiException('লগইন সেশন পাওয়া যায়নি। আবার লগইন করুন।');
 
     try {
+      Map<String, dynamic>? aggregate;
+      if (!FirestoreBackendService.isReady) {
+      final prefs = await SharedPreferences.getInstance();
+      final token = (prefs.getString('authToken') ?? '').trim();
+      if (token.isEmpty) throw const ReportApiException('লগইন সেশন পাওয়া যায়নি। আবার লগইন করুন।');
       final uri = Uri.parse(ApiService.baseUrl).replace(queryParameters: {
         'action': 'getCompleteReports', 'token': token,
       });
-      Map<String, dynamic>? aggregate;
-      if (!FirestoreBackendService.isReady) {
       try {
         final response = await http.get(uri).timeout(_timeout);
         if (response.statusCode == 200 && response.body.trim().isNotEmpty &&
