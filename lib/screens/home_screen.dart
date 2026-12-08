@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -207,6 +208,15 @@ class HomeContentState extends State<HomeContent> {
   Timer? _balanceTimer;
 
   String _profilePicUrl = '';
+
+  ImageProvider? get _profileImageProvider {
+    final value = _profilePicUrl.trim();
+    if (value.isEmpty) return null;
+    if (value.startsWith('data:image/')) {
+      try { return MemoryImage(base64Decode(value.substring(value.indexOf(',') + 1))); } catch (_) { return null; }
+    }
+    return NetworkImage(value);
+  }
   String _userPhone = '';
 
   double cashInHand = 0.0;
@@ -267,7 +277,7 @@ class HomeContentState extends State<HomeContent> {
       if (url.isNotEmpty && mounted) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('userPic', url);
-        setState(() => _profilePicUrl = url.contains('?') ? '$url&t=${DateTime.now().millisecondsSinceEpoch}' : '$url?t=${DateTime.now().millisecondsSinceEpoch}');
+        setState(() => _profilePicUrl = url.startsWith('data:image/') ? url : (url.contains('?') ? '$url&t=${DateTime.now().millisecondsSinceEpoch}' : '$url?t=${DateTime.now().millisecondsSinceEpoch}'));
       }
     } catch (_) {}
   }
@@ -1394,8 +1404,8 @@ class HomeContentState extends State<HomeContent> {
                     onTap: () async { await Navigator.push(context, MaterialPageRoute(builder: (c) => const MoreScreen())); await _refreshOwnProfilePhoto(); },
                     child: CircleAvatar(
                       radius: 19, backgroundColor: const Color(0xFF087A43),
-                      backgroundImage: _profilePicUrl.isNotEmpty ? NetworkImage(_profilePicUrl) : null,
-                      child: _profilePicUrl.isEmpty ? const Icon(Icons.person, color: Colors.white, size: 22) : null,
+                      backgroundImage: _profileImageProvider,
+                      child: _profileImageProvider == null ? const Icon(Icons.person, color: Colors.white, size: 22) : null,
                     ),
                   ),
                 ],
