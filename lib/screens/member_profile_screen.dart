@@ -412,47 +412,122 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     }
   }
 
-  Future<void> _downloadPersonalStatement() async {
-    try {
-      final rows = <List<String>>[
-        ['সদস্যের নাম', memberName], ['সদস্য নম্বর', '${widget.member['MemberID'] ?? '—'}'],
-        ['মোবাইল', memberPhone], ['মোট জমা', '৳ ${deposits.toStringAsFixed(2)}'],
-        ['মোট আয়', '৳ ${income.toStringAsFixed(2)}'], ['মোট ব্যয়', '৳ ${expenses.toStringAsFixed(2)}'],
-        ['বকেয়া', '৳ ${dues.toStringAsFixed(2)}'], ['বিনিয়োগ', '৳ ${memberInvestment.toStringAsFixed(2)}'],
-        ['লেনদেনের সংখ্যা', '${transactions.length}'],
-      ];
-      for (final tx in transactions) {
-        rows.add(['${tx['Date'] ?? tx['date'] ?? ''} • ${tx['Type'] ?? 'লেনদেন'}', '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Note'] ?? tx['Description'] ?? ''}']);
+  DateTime? _statementDate(Map<String, dynamic> tx) {
+    final raw = '${tx['Date'] ?? tx['date'] ?? tx['CreatedAt'] ?? tx['createdAt'] ?? ''}'.trim();
+    if (raw.isEmpty) return null;
+    final iso = DateTime.tryParse(raw);
+    if (iso != null) return iso;
+    final match = RegExp(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})').firstMatch(raw);
+    if (match != null) {
+      final a = int.tryParse(match.group(1)!);
+      final b = int.tryParse(match.group(2)!);
+      final y = int.tryParse(match.group(3)!);
+      if (a != null && b != null && y != null) {
+        // Existing ledger dates are commonly dd-MM-yyyy; tolerate yyyy-MM-dd above.
+        return DateTime(y, b, a);
       }
-      final doc = await PdfDocumentService.create(type: 'personal_statement', title: 'ব্যক্তিগত হিসাব বিবরণী', rows: rows, note: 'সদস্য: $memberName | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}', premiumStatement: true);
-      await PdfDocumentService.preview(doc);
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF তৈরি হয়নি: $e'))); }
+    }
+    return null;
   }
 
-  Future<void> _downloadSocietyStatement() async {
-    try {
-      double totalDeposits = 0, totalIncome = 0, totalExpenses = 0;
-      for (final tx in allTransactions) {
-        final type = '${tx['Type'] ?? ''}'; final status = '${tx['Status'] ?? 'Paid'}'.toLowerCase();
-        if (status != 'paid' && status != 'পরিশোধিত') continue;
-        final amount = _amount(tx['Amount']);
-        if (type == 'জমা') totalDeposits += amount;
-        if (type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') totalIncome += amount;
-        if (type == 'খরচ' || type == 'ব্যয়') totalExpenses += amount;
-      }
-      final rows = <List<String>>[
-        ['সদস্য সংখ্যা', '${allMembers.length}'], ['মোট লেনদেন', '${allTransactions.length}'],
-        ['মোট জমা', '৳ ${totalDeposits.toStringAsFixed(2)}'], ['মোট আয়', '৳ ${totalIncome.toStringAsFixed(2)}'],
-        ['মোট ব্যয়', '৳ ${totalExpenses.toStringAsFixed(2)}'], ['মোট বিনিয়োগ', '৳ ${societyInvestment.toStringAsFixed(2)}'],
-        ['নিট (জমা + আয় - ব্যয়)', '৳ ${(totalDeposits + totalIncome - totalExpenses).toStringAsFixed(2)}'],
-      ];
-      for (final tx in allTransactions) {
-        rows.add(['${tx['Date'] ?? tx['date'] ?? ''} • ${tx['MemberName'] ?? ''} • ${tx['Type'] ?? ''}', '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Status'] ?? ''}']);
-      }
-      final doc = await PdfDocumentService.create(type: 'society_statement', title: 'সংগঠনের সম্পূর্ণ হিসাব বিবরণী', rows: rows, note: 'প্রতিবেদনটি অ্যাপে থাকা Firestore রেকর্ড থেকে তৈরি। প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}', premiumStatement: true);
-      await PdfDocumentService.preview(doc);
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF তৈরি হয়নি: $e'))); }
+  Future<Map<String, dynamic>?> _chooseStatementExport() async {
+    var allMonths = true;
+    var month = DateTime.now().month;
+    var year = DateTime.now().year;
+    const monthNames = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+        backgroundColor: kNavyCard,
+        title: const Text('স্টেটমেন্টের সময় ও ফরম্যাট', style: TextStyle(color: kTextPrimary)),
+        content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<bool>(value: allMonths, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'সময়কাল', labelStyle: TextStyle(color: kTextSecondary)), items: const [DropdownMenuItem(value: true, child: Text('সব মাসের হিসাব')), DropdownMenuItem(value: false, child: Text('নির্দিষ্ট মাস'))], onChanged: (v) => setDialogState(() => allMonths = v ?? true)),
+          if (!allMonths) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(value: month, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'মাস'), items: List.generate(12,(i)=>DropdownMenuItem(value:i+1,child:Text(monthNames[i]))), onChanged:(v)=>setDialogState(()=>month=v??month)),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(value: year, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'বছর'), items: List.generate(25,(i)=>DateTime.now().year-i).map((y)=>DropdownMenuItem(value:y,child:Text('$y'))).toList(), onChanged:(v)=>setDialogState(()=>year=v??year)),
+          ],
+        ])),
+        actions: [
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('বাতিল')),
+          OutlinedButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'png','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.image_outlined),label:const Text('PNG')),
+          FilledButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'pdf','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.picture_as_pdf),label:const Text('PDF')),
+        ],
+      )),
+    );
   }
+
+  List<Map<String, dynamic>> _filterStatementRows(List<Map<String, dynamic>> source, Map<String, dynamic> period) {
+    if (period['all'] == true) return List<Map<String, dynamic>>.from(source);
+    final month = period['month'] as int;
+    final year = period['year'] as int;
+    return source.where((tx) {
+      final date = _statementDate(tx);
+      return date != null && date.month == month && date.year == year;
+    }).toList();
+  }
+
+  Future<void> _exportStatement({required bool society}) async {
+    final period = await _chooseStatementExport();
+    if (period == null || !mounted) return;
+    try {
+      final source = society ? allTransactions : transactions;
+      final selected = _filterStatementRows(source, period);
+      if (selected.isEmpty) throw Exception('নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি');
+      final periodLabel = period['all'] == true ? 'সব মাস' : '${period['month']}/${period['year']}';
+      final rows = <List<String>>[];
+      if (society) {
+        double totalDeposits=0, totalIncome=0, totalExpenses=0, totalInvestment=0;
+        for (final tx in selected) {
+          final type='${tx['Type'] ?? ''}'.trim();
+          final status='${tx['Status'] ?? 'Paid'}'.toLowerCase();
+          if (status!='paid' && status!='পরিশোধিত') continue;
+          final amount=_amount(tx['Amount']);
+          if (type=='জমা') totalDeposits+=amount;
+          if (type=='আয়'||type=='লাভ'||type=='মুনাফা') totalIncome+=amount;
+          if (type=='খরচ'||type=='ব্যয়') totalExpenses+=amount;
+          if (type=='বিনিয়োগ'||type=='বিনিয়োগ'||type.toLowerCase()=='investment') totalInvestment+=amount;
+        }
+        rows.addAll([
+          ['প্রতিবেদনের সময়কাল',periodLabel], ['সদস্য সংখ্যা','${allMembers.length}'], ['মোট লেনদেন','${selected.length}'],
+          ['মোট জমা','৳ ${totalDeposits.toStringAsFixed(2)}'], ['মোট আয়','৳ ${totalIncome.toStringAsFixed(2)}'],
+          ['মোট ব্যয়','৳ ${totalExpenses.toStringAsFixed(2)}'], ['মোট বিনিয়োগ','৳ ${totalInvestment.toStringAsFixed(2)}'],
+          ['নিট (জমা + আয় - ব্যয়)','৳ ${(totalDeposits+totalIncome-totalExpenses).toStringAsFixed(2)}'],
+        ]);
+        for(final tx in selected){rows.add(['${tx['Date']??tx['date']??''} • ${tx['MemberName']??''} • ${tx['Type']??''}','৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Status']??''}']);}
+      } else {
+        double totalDeposits=0,totalIncome=0,totalExpenses=0,totalDue=0,totalInvestment=0;
+        for(final tx in selected){
+          final amount=_amount(tx['Amount']); final type='${tx['Type']??''}'; final status='${tx['Status']??'Paid'}'.toLowerCase();
+          final paid=status=='paid'||status=='পরিশোধিত';
+          if(type=='জমা'&&paid) totalDeposits+=amount;
+          if((type=='আয়'||type=='লাভ'||type=='মুনাফা')&&paid) totalIncome+=amount;
+          if((type=='খরচ'||type=='ব্যয়')&&paid) totalExpenses+=amount;
+          if(type=='বকেয়া'&&!paid) totalDue+=amount;
+          if(type=='বিনিয়োগ'||type=='বিনিয়োগ'||type.toLowerCase()=='investment') totalInvestment+=amount;
+        }
+        rows.addAll([
+          ['সদস্যের নাম',memberName], ['সদস্য নম্বর','${widget.member['MemberID']??'—'}'], ['মোবাইল',memberPhone], ['সময়কাল',periodLabel],
+          ['মোট জমা','৳ ${totalDeposits.toStringAsFixed(2)}'], ['মোট আয়','৳ ${totalIncome.toStringAsFixed(2)}'], ['মোট ব্যয়','৳ ${totalExpenses.toStringAsFixed(2)}'],
+          ['বকেয়া','৳ ${totalDue.toStringAsFixed(2)}'], ['বিনিয়োগ','৳ ${totalInvestment.toStringAsFixed(2)}'], ['লেনদেনের সংখ্যা','${selected.length}'],
+        ]);
+        for(final tx in selected){rows.add(['${tx['Date']??tx['date']??''} • ${tx['Type']??'লেনদেন'}','৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Note']??tx['Description']??''}']);}
+      }
+      final title = society ? 'সংগঠনের সম্পূর্ণ হিসাব বিবরণী' : 'ব্যক্তিগত হিসাব বিবরণী';
+      final type = society ? 'society_statement' : 'personal_statement';
+      final note='সময়কাল: $periodLabel | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}';
+      if(period['format']=='png'){
+        await PdfDocumentService.exportLongPng(type:type,title:title,rows:rows,note:note,premiumStatement:true);
+      } else {
+        final doc=await PdfDocumentService.create(type:type,title:title,rows:rows,note:note,premiumStatement:true);
+        await PdfDocumentService.preview(doc);
+      }
+    } catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('স্টেটমেন্ট তৈরি হয়নি: $e')));}
+  }
+
+  Future<void> _downloadPersonalStatement() => _exportStatement(society:false);
+  Future<void> _downloadSocietyStatement() => _exportStatement(society:true);
 
   bool _isCompletedStatus(String raw) {
     final s = raw.trim().toLowerCase();
@@ -793,8 +868,26 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                       radius: 43,
                                       backgroundColor: kNavyCardAlt,
                                       child: _photoProvider == null
-                                          ? Text(name.isEmpty ? '?' : name.substring(0, 1), style: const TextStyle(color: kTextPrimary, fontSize: 24))
-                                          : ClipOval(child: SizedBox(width: 86, height: 86, child: Image(image: _photoProvider!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Center(child: Text(name.isEmpty ? '?' : name.substring(0, 1), style: const TextStyle(color: kTextPrimary, fontSize: 24))))),
+                                          ? Text(
+                                              name.isEmpty ? '?' : name.substring(0, 1),
+                                              style: const TextStyle(color: kTextPrimary, fontSize: 24),
+                                            )
+                                          : ClipOval(
+                                              child: SizedBox(
+                                                width: 86,
+                                                height: 86,
+                                                child: Image(
+                                                  image: _photoProvider!,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (_, __, ___) => Center(
+                                                    child: Text(
+                                                      name.isEmpty ? '?' : name.substring(0, 1),
+                                                      style: const TextStyle(color: kTextPrimary, fontSize: 24),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                     ),
                                     if (_canEditPhoto)
                                       Positioned(
