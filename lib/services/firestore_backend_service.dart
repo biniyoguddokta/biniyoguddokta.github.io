@@ -37,7 +37,7 @@ class FirestoreBackendService {
   }
   static Map<String, dynamic> _withId(QueryDocumentSnapshot<Map<String, dynamic>> d) {
     final data = d.data();
-    final photo = data['ProfilePicUrl'] ?? data['profilePicUrl'] ?? data['profilePic'] ?? data['ProfilePic'];
+    final photo = data['profilePic'] ?? data['ProfilePicUrl'] ?? data['profilePicUrl'] ?? data['ProfilePic'] ?? data['photoUrl'] ?? data['photoURL'];
     return {...data, if (photo != null && photo.toString().isNotEmpty) 'ProfilePicUrl': photo, '_docId': d.id, 'id': data['id'] ?? d.id};
   }
 
@@ -206,6 +206,14 @@ class FirestoreBackendService {
   static Future<Map<String, dynamic>> post(String action, Map<String, dynamic> data) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) throw StateError('Firebase login session পাওয়া যায়নি।');
+    if (action == 'deleteMember') {
+      if (uid != 'somiti_1400875900') throw StateError('শুধু অ্যাডমিন সদস্য মুছতে পারবেন।');
+      final phone = (data['phone'] ?? '').toString();
+      final memberRef = await _findRecord('members', ['phone','Phone'], phone);
+      if (memberRef == null) throw StateError('সদস্য পাওয়া যায়নি।');
+      await memberRef.delete();
+      return {'status':'success','message':'সদস্যের Firestore প্রোফাইল মুছে ফেলা হয়েছে।'};
+    }
     if (action == 'updateRole' || action == 'updateDesignation' || action == 'updatePin' || action == 'updateProfilePic' || action == 'updateMemberProfile') {
       final phone = (data['phone'] ?? '').toString();
       final memberRef = await _findRecord('members', ['phone','Phone'], phone);
@@ -218,10 +226,32 @@ class FirestoreBackendService {
         if (image.isNotEmpty) {
           if (image.length > 700000) throw StateError('ছবিটি বড়। ছোট ছবি নির্বাচন করুন।');
           patch['profilePic'] = image;
+          for (final oldKey in ['ProfilePicUrl','profilePicUrl','ProfilePic','photoUrl','photoURL']) { patch[oldKey] = FieldValue.delete(); }
         }
         if (action == 'updateMemberProfile') {
           patch['whatsappLink'] = (data['whatsappLink'] ?? '').toString().trim();
-          patch['messengerLink'] = (data['messengerLink'] ?? '').toString().trim();
+          patch['facebookLink'] = (data['facebookLink'] ?? '').toString().trim();
+          patch['googleLink'] = (data['googleLink'] ?? '').toString().trim();
+          final fields = data['profileFields'];
+          if (fields is Map && FirebaseAuth.instance.currentUser != null) {
+            final role = (data['actorRole'] ?? '').toString().toLowerCase();
+            if (role == 'admin') {
+              for (final entry in fields.entries) {
+                final key = entry.key.toString();
+                if (const ['Name','Phone','Email','Designation','Address','Role','Status','JoinDate','MemberID'].contains(key)) {
+                  patch[key] = entry.value;
+                }
+              }
+              if (patch.containsKey('Name')) patch['name'] = patch['Name'];
+              if (patch.containsKey('Phone')) patch['phone'] = patch['Phone'];
+              if (patch.containsKey('Email')) patch['email'] = patch['Email'];
+              if (patch.containsKey('Designation')) patch['designation'] = patch['Designation'];
+              if (patch.containsKey('Address')) patch['address'] = patch['Address'];
+              if (patch.containsKey('Role')) patch['role'] = patch['Role'];
+              if (patch.containsKey('Status')) patch['status'] = patch['Status'];
+              if (patch.containsKey('MemberID')) patch['memberId'] = patch['MemberID'];
+            }
+          }
         }
       }
       await memberRef.set(patch, SetOptions(merge: true));
