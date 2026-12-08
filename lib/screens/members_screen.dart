@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import 'member_profile_screen.dart';
@@ -19,6 +20,22 @@ class _MembersScreenState extends State<MembersScreen> {
   void initState() {
     super.initState();
     _fetchMembers();
+  }
+
+  ImageProvider? _memberPhoto(Map member) {
+    final raw = (member['profilePic'] ?? member['ProfilePicUrl'] ?? member['profilePicUrl'] ?? member['ProfilePic'] ?? '').toString().trim();
+    if (raw.isEmpty) return null;
+    if (raw.startsWith('data:image/')) {
+      final comma = raw.indexOf(',');
+      if (comma > 0) {
+        try { return MemoryImage(base64Decode(raw.substring(comma + 1))); } catch (_) { return null; }
+      }
+    }
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return NetworkImage(raw);
+    if (raw.length > 100) {
+      try { return MemoryImage(base64Decode(raw)); } catch (_) { return null; }
+    }
+    return null;
   }
 
   void _fetchMembers() async {
@@ -98,6 +115,7 @@ class _MembersScreenState extends State<MembersScreen> {
                           bool isAdmin = member['Role'].toString() == 'Admin';
                           String name = member['Name'].toString();
                           String designation = member['Designation']?.toString() ?? (isAdmin ? "প্রতিষ্ঠাতা / অ্যাডমিন" : "সদস্য");
+                          final photo = _memberPhoto(member);
 
                           return Card(
                             color: Colors.white,
@@ -109,8 +127,9 @@ class _MembersScreenState extends State<MembersScreen> {
                               leading: CircleAvatar(
                                 radius: 25,
                                 backgroundColor: const Color(0xFF142F52),
-                                backgroundImage: (member['ProfilePicUrl'] ?? '').toString().isNotEmpty ? NetworkImage(member['ProfilePicUrl'].toString()) : null,
-                                child: (member['ProfilePicUrl'] ?? '').toString().isEmpty ? Text(name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)) : null,
+                                child: photo == null
+                                    ? Text(name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
+                                    : ClipOval(child: SizedBox(width: 50, height: 50, child: Image(image: photo, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Center(child: Text(name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))))),
                               ),
                               title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               subtitle: Text(designation, style: TextStyle(color: isAdmin ? const Color(0xFF142F52) : Colors.grey, fontWeight: isAdmin ? FontWeight.bold : FontWeight.normal)),
