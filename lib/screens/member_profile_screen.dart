@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
+import '../services/pdf_document_service.dart';
 
 // ---------- Dark + Navy থিম প্যালেট ----------
 const Color kNavyBg = Color(0xFF0A1628);
@@ -54,11 +55,17 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
   bool _isAdmin = false;
   bool _resettingPin = false;
+  String _viewerPhone = '';
 
   String _whatsappLink = '';
   String _messengerLink = '';
+  String _facebookLink = '';
+  String _googleLink = '';
+  List<Map<String, dynamic>> allTransactions = [];
+  List<Map<String, dynamic>> allInvestments = [];
+  List<Map<String, dynamic>> allMembers = [];
 
-  String get _photoUrl => (widget.member['ProfilePicUrl'] ?? widget.member['profilePicUrl'] ?? widget.member['profilePic'] ?? widget.member['ProfilePic'] ?? '').toString();
+  String get _photoUrl => (widget.member['profilePic'] ?? widget.member['ProfilePicUrl'] ?? widget.member['profilePicUrl'] ?? widget.member['ProfilePic'] ?? widget.member['photoUrl'] ?? widget.member['photoURL'] ?? '').toString();
 
   ImageProvider? get _photoProvider {
     final raw = _photoUrl.trim();
@@ -76,10 +83,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   }
 
   String get memberName =>
-      (widget.member['Name'] ?? '').toString().trim();
+      (widget.member['Name'] ?? widget.member['name'] ?? '').toString().trim();
 
   String get memberPhone =>
-      (widget.member['Phone'] ?? '').toString().trim();
+      (widget.member['Phone'] ?? widget.member['phone'] ?? '').toString().trim();
 
   double _amount(dynamic v) =>
       double.tryParse((v ?? '0').toString().replaceAll(',', '')) ?? 0;
@@ -109,21 +116,28 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       _canEditSocial = isAdmin || (currentPhone.isNotEmpty && currentPhone == _socialKey);
       _whatsappLink = (widget.member['whatsappLink'] ?? widget.member['WhatsAppLink'] ?? '').toString();
       _messengerLink = (widget.member['messengerLink'] ?? widget.member['MessengerLink'] ?? '').toString();
+      _facebookLink = (widget.member['facebookLink'] ?? widget.member['FacebookLink'] ?? '').toString();
+      _googleLink = (widget.member['googleLink'] ?? widget.member['GoogleLink'] ?? '').toString();
     });
   }
 
   Future<void> _editSocialLinks() async {
     final wa = TextEditingController(text: _whatsappLink);
     final ms = TextEditingController(text: _messengerLink);
+    final fb = TextEditingController(text: _facebookLink);
+    final google = TextEditingController(text: _googleLink);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: kNavyCard,
         title: const Text('সামাজিক যোগাযোগের লিংক', style: TextStyle(color: kTextPrimary)),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: fb, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'Facebook লিংক', hintText: 'https://facebook.com/...')),
+          const SizedBox(height: 12),
           TextField(controller: wa, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'WhatsApp নম্বর / লিংক', hintText: '01XXXXXXXXX বা https://wa.me/...')),
           const SizedBox(height: 12),
-          TextField(controller: ms, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'Facebook Messenger লিংক / ID', hintText: 'https://m.me/username')),
+          TextField(controller: google, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'Google লিংক', hintText: 'https://...')),
+          const SizedBox(height: 12),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
@@ -137,11 +151,15 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           phone: memberPhone,
           whatsappLink: wa.text.trim(),
           messengerLink: ms.text.trim(),
+          facebookLink: fb.text.trim(),
+          googleLink: google.text.trim(),
         );
         if (result['status'] != 'success') throw Exception(result['message'] ?? 'লিংক সংরক্ষণ হয়নি');
         widget.member['whatsappLink'] = wa.text.trim();
         widget.member['messengerLink'] = ms.text.trim();
-        if (mounted) setState(() { _whatsappLink = wa.text.trim(); _messengerLink = ms.text.trim(); });
+        widget.member['facebookLink'] = fb.text.trim();
+        widget.member['googleLink'] = google.text.trim();
+        if (mounted) setState(() { _whatsappLink = wa.text.trim(); _messengerLink = ms.text.trim(); _facebookLink = fb.text.trim(); _googleLink = google.text.trim(); });
         ApiService.clearCache();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সামাজিক যোগাযোগের লিংক সংরক্ষিত হয়েছে')));
       } catch (e) {
@@ -150,6 +168,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     }
     wa.dispose();
     ms.dispose();
+    fb.dispose();
+    google.dispose();
   }
 
   Future<void> _openSocial(
@@ -196,6 +216,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         .replaceAll(RegExp(r'\D'), '')
         .replaceFirst(RegExp(r'^880'), '')
         .replaceFirst(RegExp(r'^0'), '');
+
+    _viewerPhone = currentPhone;
 
     final targetPhone = memberPhone
         .replaceAll(RegExp(r'\D'), '')
@@ -309,7 +331,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       final result = await ApiService.updateProfilePic(phone: memberPhone, base64: data);
       if (result['status'] != 'success') throw Exception(result['message'] ?? 'সার্ভার ছবি গ্রহণ করেনি');
       widget.member['profilePic'] = data;
-      widget.member['ProfilePicUrl'] = data;
+      for (final oldKey in ['ProfilePicUrl','profilePicUrl','ProfilePic','photoUrl','photoURL']) { widget.member.remove(oldKey); }
       final prefs = await SharedPreferences.getInstance();
       final currentPhone = (prefs.getString('userPhone') ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
       if (currentPhone.isNotEmpty && currentPhone == _socialKey) {
@@ -325,6 +347,111 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     } finally {
       if (mounted) setState(() => _uploadingPhoto = false);
     }
+  }
+
+  Future<void> _openExternal(String raw) async {
+    final value = raw.trim();
+    if (value.isEmpty) return;
+    final uri = Uri.tryParse(value.startsWith('http') ? value : 'https://$value');
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('লিংকটি খোলা যায়নি')));
+    }
+  }
+
+  Future<void> _editFullProfile() async {
+    if (!_isAdmin) return;
+    final fields = <String, TextEditingController>{
+      'Name': TextEditingController(text: '${widget.member['Name'] ?? ''}'),
+      'Phone': TextEditingController(text: '${widget.member['Phone'] ?? ''}'),
+      'Email': TextEditingController(text: '${widget.member['Email'] ?? ''}'),
+      'Designation': TextEditingController(text: '${widget.member['Designation'] ?? ''}'),
+      'Address': TextEditingController(text: '${widget.member['Address'] ?? ''}'),
+      'MemberID': TextEditingController(text: '${widget.member['MemberID'] ?? ''}'),
+      'Role': TextEditingController(text: '${widget.member['Role'] ?? 'Member'}'),
+      'Status': TextEditingController(text: '${widget.member['Status'] ?? 'Active'}'),
+      'JoinDate': TextEditingController(text: '${widget.member['JoinDate'] ?? ''}'),
+    };
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: kNavyCard,
+      title: const Text('সম্পূর্ণ প্রোফাইল সম্পাদনা', style: TextStyle(color: kTextPrimary)),
+      content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: fields.entries.map((e) => Padding(
+        padding: const EdgeInsets.only(bottom: 10), child: TextField(controller: e.value, style: const TextStyle(color: kTextPrimary), decoration: InputDecoration(labelText: {'Name':'নাম','Phone':'মোবাইল','Email':'ইমেইল','Designation':'পদবি','Address':'ঠিকানা','MemberID':'সদস্য নম্বর','Role':'অ্যাকাউন্টের ধরন','Status':'অবস্থা','JoinDate':'যোগদানের তারিখ'}[e.key], labelStyle: const TextStyle(color: kTextSecondary))),
+      )).toList()))),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('সংরক্ষণ'))],
+    ));
+    if (ok == true) {
+      try {
+        final patch = {for (final e in fields.entries) e.key: e.value.text.trim()};
+        final prefs = await SharedPreferences.getInstance();
+        final result = await ApiService.updateMemberProfile(phone: memberPhone, whatsappLink: _whatsappLink, messengerLink: _messengerLink, facebookLink: _facebookLink, googleLink: _googleLink, profileFields: patch, actorRole: prefs.getString('userRole') ?? '');
+        if (result['status'] != 'success') throw Exception(result['message'] ?? 'সংরক্ষণ হয়নি');
+        widget.member.addAll(patch);
+        ApiService.clearCache();
+        if (mounted) setState(() {});
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('প্রোফাইল আপডেট হয়নি: $e'))); }
+    }
+    for (final c in fields.values) { c.dispose(); }
+  }
+
+  Future<void> _deleteMemberProfile() async {
+    if (!_isAdmin) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: kNavyCard,
+      title: const Text('প্রোফাইল মুছে ফেলবেন?', style: TextStyle(color: kTextPrimary)),
+      content: Text('$memberName-এর সদস্য রেকর্ড Firestore থেকে মুছে যাবে। এই কাজটি ফিরিয়ে আনা যাবে না। Firebase Authentication লগইন অ্যাকাউন্ট আলাদাভাবে থাকবে।', style: const TextStyle(color: kTextSecondary)),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')), FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছে ফেলুন'))],
+    ));
+    if (confirmed != true) return;
+    try {
+      final result = await ApiService.deleteMember(phone: memberPhone);
+      if (result['status'] != 'success') throw Exception(result['message'] ?? 'মুছে ফেলা যায়নি');
+      ApiService.clearCache();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('প্রোফাইল মুছে ফেলা যায়নি: $e')));
+    }
+  }
+
+  Future<void> _downloadPersonalStatement() async {
+    try {
+      final rows = <List<String>>[
+        ['সদস্যের নাম', memberName], ['সদস্য নম্বর', '${widget.member['MemberID'] ?? '—'}'],
+        ['মোবাইল', memberPhone], ['মোট জমা', '৳ ${deposits.toStringAsFixed(2)}'],
+        ['মোট আয়', '৳ ${income.toStringAsFixed(2)}'], ['মোট ব্যয়', '৳ ${expenses.toStringAsFixed(2)}'],
+        ['বকেয়া', '৳ ${dues.toStringAsFixed(2)}'], ['বিনিয়োগ', '৳ ${memberInvestment.toStringAsFixed(2)}'],
+        ['লেনদেনের সংখ্যা', '${transactions.length}'],
+      ];
+      for (final tx in transactions) {
+        rows.add(['${tx['Date'] ?? tx['date'] ?? ''} • ${tx['Type'] ?? 'লেনদেন'}', '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Note'] ?? tx['Description'] ?? ''}']);
+      }
+      final doc = await PdfDocumentService.create(type: 'personal_statement', title: 'ব্যক্তিগত হিসাব বিবরণী', rows: rows, note: 'সদস্য: $memberName | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}', premiumStatement: true);
+      await PdfDocumentService.preview(doc);
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF তৈরি হয়নি: $e'))); }
+  }
+
+  Future<void> _downloadSocietyStatement() async {
+    try {
+      double totalDeposits = 0, totalIncome = 0, totalExpenses = 0;
+      for (final tx in allTransactions) {
+        final type = '${tx['Type'] ?? ''}'; final status = '${tx['Status'] ?? 'Paid'}'.toLowerCase();
+        if (status != 'paid' && status != 'পরিশোধিত') continue;
+        final amount = _amount(tx['Amount']);
+        if (type == 'জমা') totalDeposits += amount;
+        if (type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') totalIncome += amount;
+        if (type == 'খরচ' || type == 'ব্যয়') totalExpenses += amount;
+      }
+      final rows = <List<String>>[
+        ['সদস্য সংখ্যা', '${allMembers.length}'], ['মোট লেনদেন', '${allTransactions.length}'],
+        ['মোট জমা', '৳ ${totalDeposits.toStringAsFixed(2)}'], ['মোট আয়', '৳ ${totalIncome.toStringAsFixed(2)}'],
+        ['মোট ব্যয়', '৳ ${totalExpenses.toStringAsFixed(2)}'], ['মোট বিনিয়োগ', '৳ ${societyInvestment.toStringAsFixed(2)}'],
+        ['নিট (জমা + আয় - ব্যয়)', '৳ ${(totalDeposits + totalIncome - totalExpenses).toStringAsFixed(2)}'],
+      ];
+      for (final tx in allTransactions) {
+        rows.add(['${tx['Date'] ?? tx['date'] ?? ''} • ${tx['MemberName'] ?? ''} • ${tx['Type'] ?? ''}', '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • ${tx['Status'] ?? ''}']);
+      }
+      final doc = await PdfDocumentService.create(type: 'society_statement', title: 'সংগঠনের সম্পূর্ণ হিসাব বিবরণী', rows: rows, note: 'প্রতিবেদনটি অ্যাপে থাকা Firestore রেকর্ড থেকে তৈরি। প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}', premiumStatement: true);
+      await PdfDocumentService.preview(doc);
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF তৈরি হয়নি: $e'))); }
   }
 
   bool _isCompletedStatus(String raw) {
@@ -425,6 +552,9 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       }
 
       final allTx = txRaw is List ? txRaw : <dynamic>[];
+      allTransactions = allTx.whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+      allInvestments = invRaw is List ? invRaw.whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList() : <Map<String,dynamic>>[];
+      allMembers = membersRaw is List ? membersRaw.whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList() : <Map<String,dynamic>>[];
 
       final cleanPhone = memberPhone
           .replaceAll(RegExp(r'\D'), '')
@@ -610,8 +740,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   Widget build(BuildContext context) {
     final name = memberName.isEmpty ? 'নাম পাওয়া যায়নি' : memberName;
 
-    final role = (widget.member['Designation'] ??
-            (widget.member['Role'] == 'Admin'
+    final role = (widget.member['Designation'] ?? widget.member['designation'] ??
+            ((widget.member['Role'] ?? widget.member['role']) == 'Admin'
                 ? 'প্রতিষ্ঠাতা / অ্যাডমিন'
                 : 'সদস্য'))
         .toString();
@@ -624,6 +754,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         foregroundColor: kTextPrimary,
         elevation: 0,
         actions: [
+          if (_isAdmin) IconButton(tooltip: 'সম্পূর্ণ প্রোফাইল সম্পাদনা', onPressed: _editFullProfile, icon: const Icon(Icons.edit_rounded, color: kGoldAccent)),
+          if (_isAdmin && _viewerPhone != _socialKey) IconButton(tooltip: 'প্রোফাইল মুছুন', onPressed: _deleteMemberProfile, icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
           IconButton(
             onPressed: _load,
             icon: const Icon(Icons.refresh),
@@ -660,18 +792,9 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                     CircleAvatar(
                                       radius: 43,
                                       backgroundColor: kNavyCardAlt,
-                                      backgroundImage: _photoProvider,
                                       child: _photoProvider == null
-                                          ? Text(
-                                              name.isEmpty
-                                                  ? '?'
-                                                  : name.substring(0, 1),
-                                              style: const TextStyle(
-                                                color: kTextPrimary,
-                                                fontSize: 24,
-                                              ),
-                                            )
-                                          : null,
+                                          ? Text(name.isEmpty ? '?' : name.substring(0, 1), style: const TextStyle(color: kTextPrimary, fontSize: 24))
+                                          : ClipOval(child: SizedBox(width: 86, height: 86, child: Image(image: _photoProvider!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Center(child: Text(name.isEmpty ? '?' : name.substring(0, 1), style: const TextStyle(color: kTextPrimary, fontSize: 24))))),
                                     ),
                                     if (_canEditPhoto)
                                       Positioned(
@@ -699,7 +822,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                                       ),
                                                     )
                                                   : const Icon(
-                                                      Icons.camera_alt,
+                                                      Icons.edit_rounded,
                                                       color: Colors.white,
                                                       size: 15,
                                                     ),
@@ -818,6 +941,12 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                               spacing: 9,
                               runSpacing: 8,
                               children: [
+                                if (_facebookLink.isNotEmpty)
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(side: const BorderSide(color: kNavyBorder), foregroundColor: kTextPrimary),
+                                    onPressed: () => _openExternal(_facebookLink),
+                                    icon: const Icon(Icons.facebook, color: Color(0xFF1877F2)), label: const Text('Facebook'),
+                                  ),
                                 if (_whatsappLink.isNotEmpty)
                                   OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
@@ -836,26 +965,13 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                     ),
                                     label: const Text('WhatsApp'),
                                   ),
-                                if (_messengerLink.isNotEmpty)
+                                if (_googleLink.isNotEmpty)
                                   OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(
-                                        color: kNavyBorder,
-                                      ),
-                                      foregroundColor: kTextPrimary,
-                                    ),
-                                    onPressed: () => _openSocial(
-                                      _messengerLink,
-                                      whatsapp: false,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.facebook,
-                                      color: Color(0xFF1877F2),
-                                    ),
-                                    label: const Text('Messenger'),
+                                    style: OutlinedButton.styleFrom(side: const BorderSide(color: kNavyBorder), foregroundColor: kTextPrimary),
+                                    onPressed: () => _openExternal(_googleLink),
+                                    icon: const Icon(Icons.language, color: Color(0xFFEA4335)), label: const Text('Google'),
                                   ),
-                                if (_whatsappLink.isEmpty &&
-                                    _messengerLink.isEmpty)
+                                if (_whatsappLink.isEmpty && _facebookLink.isEmpty && _googleLink.isEmpty)
                                   const Text(
                                     'এখনো যোগাযোগের লিংক যোগ করা হয়নি',
                                     style: TextStyle(
@@ -863,9 +979,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                       fontSize: 12,
                                     ),
                                   ),
-                                if (_canEditSocial &&
-                                    _whatsappLink.isEmpty &&
-                                    _messengerLink.isEmpty)
+                                if (_canEditSocial && _whatsappLink.isEmpty && _facebookLink.isEmpty && _googleLink.isEmpty)
                                   TextButton.icon(
                                     style: TextButton.styleFrom(
                                       foregroundColor: kGoldAccent,
@@ -945,11 +1059,18 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         ],
                       ),
                       const SizedBox(height: 16),
+                      _sectionTitle('স্টেটমেন্ট ডাউনলোড'),
+                      Row(children: [
+                        Expanded(child: OutlinedButton.icon(onPressed: _downloadPersonalStatement, icon: const Icon(Icons.picture_as_pdf), label: const Text('এই সদস্যের হিসাব'))),
+                        const SizedBox(width: 8),
+                        Expanded(child: OutlinedButton.icon(onPressed: _downloadSocietyStatement, icon: const Icon(Icons.account_balance), label: const Text('সংগঠনের হিসাব'))),
+                      ]),
+                      const SizedBox(height: 16),
                       _sectionTitle('সদস্যের তথ্য'),
                       _info('ফোন', memberPhone),
                       _info(
                         'ইমেইল',
-                        (widget.member['Email'] ?? '—').toString(),
+                        (widget.member['Email'] ?? widget.member['email'] ?? '—').toString(),
                       ),
                       _info('পদবি', role),
                       _info(
