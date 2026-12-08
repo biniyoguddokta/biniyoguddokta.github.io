@@ -766,133 +766,180 @@ class _MoreScreenState extends State<MoreScreen> {
         child: Column(
           children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 50, 20, 30),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(22, 42, 22, 34),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0xFF0D1F3C),
-                    Color(0xFF142F52),
-                    Color(0xFF1B3B66),
+                    Color(0xFF101D35),
+                    Color(0xFF17365D),
+                    Color(0xFF244B73),
                   ],
                 ),
                 borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(24),
-                  bottomRight: Radius.circular(24),
+                  bottomLeft: Radius.circular(30),
+                  bottomRight: Radius.circular(30),
                 ),
               ),
-              child: Row(
+              child: Column(
                 children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.account_circle_outlined,
+                          color: Color(0xFFD8C39A), size: 19),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'আমার প্রোফাইল',
+                        style: TextStyle(
+                          color: Color(0xFFD8C39A),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: .4,
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(.10),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Text(
+                          _isAdmin ? 'অ্যাডমিন' : 'সদস্য',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 25),
                   GestureDetector(
                     onTap: profilePicUrl.isNotEmpty
                         ? _showFullImage
                         : _pickAndUploadProfilePic,
                     child: Stack(
+                      alignment: Alignment.bottomRight,
                       children: [
                         Container(
-                          width: 70,
-                          height: 70,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
+                          width: 112,
+                          height: 112,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFD8C39A),
+                              width: 2.2,
+                            ),
+                            color: Colors.white.withOpacity(.12),
                           ),
                           child: ClipOval(
-                            child: profilePicUrl.isNotEmpty
-                                ? (profilePicUrl.startsWith('data:image/')
+                            child: profilePicUrl.isEmpty
+                                ? const ColoredBox(
+                                    color: Color(0xFFE9EDF3),
+                                    child: Icon(Icons.person_rounded,
+                                        size: 62, color: Color(0xFF17365D)),
+                                  )
+                                : (profilePicUrl.startsWith('data:image/')
                                     ? Image.memory(
-                                        base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)),
-                                        width: 70,
-                                        height: 70,
+                                        base64Decode(profilePicUrl.substring(
+                                            profilePicUrl.indexOf(',') + 1)),
                                         fit: BoxFit.cover,
-                                        errorBuilder: (context, error, stackTrace) => const Icon(Icons.person, size: 40, color: Color(0xFF142F52)),
+                                        errorBuilder: (_, __, ___) =>
+                                            const Icon(Icons.person_rounded,
+                                                size: 62,
+                                                color: Color(0xFF17365D)),
                                       )
                                     : Image.network(
-                                    profilePicUrl,
-                                    width: 70,
-                                    height: 70,
-                                    fit: BoxFit.cover,
-                                    loadingBuilder:
-                                        (context, child, progress) {
-                                      if (progress == null) {
-                                        return child;
-                                      }
-
-                                      return const Center(
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                                        profilePicUrl,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const ColoredBox(
+                                          color: Color(0xFFE9EDF3),
+                                          child: Icon(Icons.person_rounded,
+                                              size: 62,
+                                              color: Color(0xFF17365D)),
                                         ),
-                                      );
-                                    },
-                                    errorBuilder:
-                                        (context, error, stackTrace) {
-                                      return const Icon(
-                                        Icons.person,
-                                        size: 40,
-                                        color: Color(0xFF142F52),
-                                      );
-                                    },
-                                  ))
-                                : const Icon(
-                                    Icons.person,
-                                    size: 40,
-                                    color: Color(0xFF142F52),
-                                  ),
+                                      )),
                           ),
                         ),
-                        Positioned(
-                          bottom: 0,
-                          right: 0,
-                          child: GestureDetector(
+                        Material(
+                          color: const Color(0xFFD8C39A),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
                             onTap: _pickAndUploadProfilePic,
-                            child: Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFD0A522),
-                                shape: BoxShape.circle,
+                            child: SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: Center(
+                                child: isUploading
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Color(0xFF17365D)),
+                                      )
+                                    : const Icon(Icons.camera_alt_rounded,
+                                        size: 17, color: Color(0xFF17365D)),
                               ),
-                              child: isUploading
-                                  ? const SizedBox(
-                                      width: 15,
-                                      height: 15,
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.camera_alt,
-                                      size: 15,
-                                      color: Colors.white,
-                                    ),
                             ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 15),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          _isAdmin ? "অ্যাডমিন" : "সাধারণ সদস্য",
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 16),
+                  Text(
+                    name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isAdmin ? 'অ্যাডমিন' : 'সাধারণ সদস্য',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      letterSpacing: .2,
+                    ),
+                  ),
+                  if (phone.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 13, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(.08),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Text(
+                        phone,
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    onPressed: _pickAndUploadProfilePic,
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('প্রোফাইল ছবি পরিবর্তন'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFD8C39A),
+                      textStyle: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
