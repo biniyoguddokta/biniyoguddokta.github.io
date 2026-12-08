@@ -322,8 +322,9 @@ class _MoreScreenState extends State<MoreScreen> {
               final prefs =
                   await SharedPreferences.getInstance();
 
-              final newPicUrl =
-                  "$pic&t=${DateTime.now().millisecondsSinceEpoch}";
+              final newPicUrl = pic.startsWith('data:image/')
+                  ? pic
+                  : "$pic&t=${DateTime.now().millisecondsSinceEpoch}";
 
               await prefs.setString('userPic', newPicUrl);
 
@@ -706,7 +707,13 @@ class _MoreScreenState extends State<MoreScreen> {
               width: double.infinity,
               height: double.infinity,
               color: Colors.black87,
-              child: Image.network(
+              child: profilePicUrl.startsWith('data:image/')
+                  ? Image.memory(
+                      base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)),
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => const Center(child: Icon(Icons.broken_image, color: Colors.white, size: 48)),
+                    )
+                  : Image.network(
                 profilePicUrl,
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, loadingProgress) {
@@ -792,7 +799,15 @@ class _MoreScreenState extends State<MoreScreen> {
                           ),
                           child: ClipOval(
                             child: profilePicUrl.isNotEmpty
-                                ? Image.network(
+                                ? (profilePicUrl.startsWith('data:image/')
+                                    ? Image.memory(
+                                        base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)),
+                                        width: 70,
+                                        height: 70,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (context, error, stackTrace) => const Icon(Icons.person, size: 40, color: Color(0xFF142F52)),
+                                      )
+                                    : Image.network(
                                     profilePicUrl,
                                     width: 70,
                                     height: 70,
@@ -817,7 +832,7 @@ class _MoreScreenState extends State<MoreScreen> {
                                         color: Color(0xFF142F52),
                                       );
                                     },
-                                  )
+                                  ))
                                 : const Icon(
                                     Icons.person,
                                     size: 40,
