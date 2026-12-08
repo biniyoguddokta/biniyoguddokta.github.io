@@ -1,11 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../services/api_service.dart';
-
 class CommitteeScreen extends StatefulWidget {
   final String userRole;
-
   const CommitteeScreen({super.key, required this.userRole});
 
   @override
@@ -13,48 +10,81 @@ class CommitteeScreen extends StatefulWidget {
 }
 
 class _CommitteeScreenState extends State<CommitteeScreen> {
-  bool get _isAdmin => widget.userRole.trim().toLowerCase() == 'admin';
+  static const _navy = Color(0xFF142F52);
+  static const _gold = Color(0xFFD6B15E);
+  static const _ordinary = <String>{
+    '', 'সদস্য', 'সাধারণ সদস্য', 'সাধারণ', 'member', 'general member',
+    'নাই', 'নেই', '-', '—', 'none', 'null',
+  };
 
-  final CollectionReference<Map<String, dynamic>> _membersRef =
+  final CollectionReference<Map<String, dynamic>> _members =
       FirebaseFirestore.instance.collection('members');
 
-  String _value(Map<String, dynamic> data, String lower, String upper) {
-    return (data[lower] ?? data[upper] ?? '').toString().trim();
+  bool get _isAdmin => widget.userRole.trim().toLowerCase() == 'admin';
+
+  String _text(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      final value = data[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        return value.toString().trim();
+      }
+    }
+    return '';
   }
 
-  bool _hasCommitteePosition(Map<String, dynamic> member) {
-    final designation = _value(member, 'designation', 'Designation')
-        .toLowerCase();
-    const ordinaryMemberLabels = {
-      '',
-      'সদস্য',
-      'সাধারণ সদস্য',
-      'general member',
-      'member',
-      '-',
-      'নাই',
-    };
-    return !ordinaryMemberLabels.contains(designation);
+  String _designation(Map<String, dynamic> data) {
+    const keys = [
+      'designation', 'Designation', 'committeePosition', 'CommitteePosition',
+      'committeeDesignation', 'CommitteeDesignation', 'position', 'Position',
+      'পদবি', 'কমিটির পদ', 'দায়িত্ব',
+    ];
+    var ordinaryValue = '';
+    for (final key in keys) {
+      final value = data[key]?.toString().trim() ?? '';
+      if (value.isEmpty) continue;
+      if (!_ordinary.contains(value.toLowerCase())) return value;
+      ordinaryValue = value;
+    }
+    return ordinaryValue;
   }
 
-  Future<void> _editDesignation({
-    required String phone,
-    required String currentDesignation,
-  }) async {
-    if (!_isAdmin || phone.isEmpty) return;
+  bool _hasPosition(Map<String, dynamic> data) {
+    final value = _designation(data).trim().toLowerCase();
+    return value.isNotEmpty && !_ordinary.contains(value);
+  }
 
-    final controller = TextEditingController(text: currentDesignation);
-    final newDesignation = await showDialog<String>(
+  String _name(Map<String, dynamic> data) => _text(data, [
+        'name', 'Name', 'memberName', 'MemberName', 'সদস্যের নাম',
+      ]);
+
+  String _phone(Map<String, dynamic> data) => _text(data, [
+        'phone', 'Phone', 'phoneNumber', 'PhoneNumber', 'mobile', 'Mobile',
+      ]);
+
+  String _photo(Map<String, dynamic> data) => _text(data, [
+        'profilePicUrl', 'ProfilePicUrl', 'photoUrl', 'PhotoURL',
+      ]);
+
+  Future<void> _editDesignation(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    if (!_isAdmin) return;
+    final current = _designation(doc.data());
+    final controller = TextEditingController(
+      text: _hasPosition(doc.data()) ? current : '',
+    );
+
+    final value = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('কমিটির পদবি নির্ধারণ'),
+        title: const Text('কমিটির পদ নির্ধারণ'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          textCapitalization: TextCapitalization.words,
+          textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
-            labelText: 'পদবি',
-            hintText: 'যেমন: সভাপতি, কোষাধ্যক্ষ',
+            labelText: 'পদবি / দায়িত্ব',
+            hintText: 'যেমন: সভাপতি, কোষাধ্যক্ষ, প্রচার সম্পাদক',
             border: OutlineInputBorder(),
           ),
         ),
@@ -64,7 +94,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
             child: const Text('বাতিল'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, ''),
+            onPressed: () => Navigator.pop(dialogContext, 'সদস্য'),
             child: const Text('সাধারণ সদস্য করুন'),
           ),
           FilledButton(
@@ -78,166 +108,251 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
       ),
     );
     controller.dispose();
-    if (newDesignation == null || !mounted) return;
+    if (value == null || !mounted) return;
+    if (value.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('পদবি লিখুন অথবা সাধারণ সদস্য নির্বাচন করুন।')),
+      );
+      return;
+    }
 
     try {
-      final result = await ApiService.updateDesignation(
-        phone: phone,
-        designation: newDesignation,
-      );
+      await doc.reference.set({
+        'designation': value.trim(),
+        'Designation': value.trim(),
+        'position': value.trim(),
+        'Position': value.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
       if (!mounted) return;
-      if (result['status'] == 'success') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('কমিটির পদবি আপডেট হয়েছে')),
-        );
-      } else {
-        throw Exception(result['message'] ?? 'পদবি আপডেট করা যায়নি');
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('কমিটির পদবি আপডেট হয়েছে।')),
+      );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          content: Text('পদবি আপডেট হয়নি: $error'),
           backgroundColor: Colors.red,
         ),
       );
     }
   }
 
+  Widget _memberTile(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
+    required bool committeeMember,
+  }) {
+    final data = doc.data();
+    final name = _name(data);
+    final phone = _phone(data);
+    final designation = _designation(data);
+    final photo = _photo(data);
+    final initial = name.isEmpty ? '?' : name.characters.first;
+
+    return Card(
+      elevation: 0.7,
+      margin: const EdgeInsets.only(bottom: 9),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+        leading: CircleAvatar(
+          radius: 24,
+          backgroundColor: _navy,
+          backgroundImage: photo.startsWith('http') ? NetworkImage(photo) : null,
+          child: !photo.startsWith('http')
+              ? Text(initial,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ))
+              : null,
+        ),
+        title: Text(
+          name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          committeeMember
+              ? designation
+              : (phone.isEmpty ? 'এখনো পদ নির্ধারণ করা হয়নি' : phone),
+          style: TextStyle(
+            color: committeeMember ? const Color(0xFF9A741E) : Colors.grey[600],
+            fontWeight: committeeMember ? FontWeight.w600 : FontWeight.normal,
+          ),
+        ),
+        trailing: _isAdmin
+            ? IconButton(
+                tooltip: committeeMember ? 'পদবি পরিবর্তন' : 'কমিটির পদ দিন',
+                onPressed: () => _editDesignation(doc),
+                icon: Icon(
+                  committeeMember ? Icons.edit_rounded : Icons.add_circle_outline,
+                  color: _navy,
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _sectionLabel(String title, int count) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 18, 2, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _navy,
+                  )),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF0F7),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text('$count জন',
+                  style: const TextStyle(
+                    color: _navy,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  )),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
+      backgroundColor: isDark ? const Color(0xFF101820) : const Color(0xFFF3F5F8),
       appBar: AppBar(
         title: const Text('কমিটি ও দায়িত্ব'),
-        backgroundColor: const Color(0xFF142F52),
+        backgroundColor: _navy,
         foregroundColor: Colors.white,
+        elevation: 0,
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: _membersRef.snapshots(),
+        stream: _members.snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(
-              child: Text('কমিটির তথ্য লোড করা যায়নি। Firestore Rules যাচাই করুন।'),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'সদস্যদের তথ্য লোড করা যায়নি।\n${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             );
           }
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final committeeMembers = snapshot.data!.docs
-              .map((doc) => doc.data())
-              .where(_hasCommitteePosition)
-              .toList()
-            ..sort((a, b) => _value(a, 'designation', 'Designation')
-                .compareTo(_value(b, 'designation', 'Designation')));
+          final docs = snapshot.data?.docs ?? [];
+          final committee = docs.where((d) => _hasPosition(d.data())).toList()
+            ..sort((a, b) => _designation(a.data()).compareTo(_designation(b.data())));
+          final unassigned = docs.where((d) => !_hasPosition(d.data())).toList()
+            ..sort((a, b) => _name(a.data()).compareTo(_name(b.data())));
 
-          if (committeeMembers.isEmpty) {
-            return const Center(
-              child: Text('এখনো কোনো সদস্যকে কমিটির পদ দেওয়া হয়নি।'),
-            );
-          }
-
-          return ListView(
-            padding: const EdgeInsets.all(15),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1B2D43) : const Color(0xFF142F52),
-                  borderRadius: BorderRadius.circular(16),
+          return RefreshIndicator(
+            onRefresh: () async {
+              await _members.get(const GetOptions(source: Source.server));
+            },
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(15, 15, 15, 28),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(19),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [_navy, Color(0xFF244D78)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x22243F5E),
+                        blurRadius: 16,
+                        offset: Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        height: 52,
+                        width: 52,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.13),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: _gold.withValues(alpha: 0.7)),
+                        ),
+                        child: const Icon(Icons.groups_rounded,
+                            color: _gold, size: 29),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('পরিচালনা কমিটি',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                )),
+                            const SizedBox(height: 4),
+                            Text('${committee.length} জন দায়িত্বপ্রাপ্ত সদস্য',
+                                style: const TextStyle(color: Colors.white70)),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.verified_user_rounded,
+                          color: _gold, size: 25),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.groups_rounded,
-                        color: Color(0xFFFFD36A), size: 30),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'কমিটির সদস্য',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'মোট ${committeeMembers.length} জন পদধারী সদস্য',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ],
+                if (committee.isEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 16),
+                    padding: const EdgeInsets.all(17),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1B2936) : Colors.white,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Text(
+                      _isAdmin
+                          ? 'এখনো কমিটির কোনো পদ নির্ধারণ করা হয়নি। নিচের সাধারণ সদস্যদের তালিকা থেকে পদ নির্ধারণ করুন।'
+                          : 'এখনো কোনো সদস্যকে কমিটির পদ দেওয়া হয়নি।',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: isDark ? Colors.white70 : Colors.black54,
+                        height: 1.5,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              ...committeeMembers.map((member) {
-                final name = _value(member, 'name', 'Name');
-                final designation =
-                    _value(member, 'designation', 'Designation');
-                final phone = _value(member, 'phone', 'Phone');
-                final photo = _value(member, 'profilePicUrl', 'ProfilePicUrl');
-
-                return Card(
-                  color: isDark ? Colors.grey[850] : Colors.white,
-                  elevation: 1,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 5,
-                    ),
-                    leading: CircleAvatar(
-                      backgroundColor: const Color(0xFF142F52),
-                      backgroundImage: photo.isNotEmpty
-                          ? NetworkImage(photo)
-                          : null,
-                      child: photo.isEmpty
-                          ? Text(
-                              name.isEmpty ? '?' : name.substring(0, 1),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            )
-                          : null,
-                    ),
-                    title: Text(
-                      name.isEmpty ? 'নাম উল্লেখ নেই' : name,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      designation,
-                      style: const TextStyle(
-                        color: Color(0xFFB18422),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    trailing: _isAdmin
-                        ? IconButton(
-                            tooltip: 'পদবি পরিবর্তন',
-                            icon: const Icon(Icons.edit_rounded,
-                                color: Color(0xFF315F91)),
-                            onPressed: () => _editDesignation(
-                              phone: phone,
-                              currentDesignation: designation,
-                            ),
-                          )
-                        : null,
-                  ),
-                );
-              }),
-            ],
+                if (committee.isNotEmpty) ...[
+                  _sectionLabel('কমিটির দায়িত্বপ্রাপ্ত সদস্য', committee.length),
+                  ...committee.map((doc) => _memberTile(doc, committeeMember: true)),
+                ],
+                if (_isAdmin) ...[
+                  _sectionLabel('সাধারণ সদস্য — পদ নির্ধারণ করুন', unassigned.length),
+                  if (unassigned.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('সব সদস্যের পদ নির্ধারণ করা হয়েছে।'),
+                    )
+                  else
+                    ...unassigned.map((doc) => _memberTile(doc, committeeMember: false)),
+                ],
+              ],
+            ),
           );
         },
       ),
