@@ -661,6 +661,19 @@ class ApiService {
         'base64': base64,
       });
 
+  static Future<Map<String, dynamic>> updateMemberProfile({
+    required String phone,
+    required String whatsappLink,
+    required String messengerLink,
+    String base64 = '',
+  }) =>
+      _postData('updateMemberProfile', {
+        'phone': phone,
+        'whatsappLink': whatsappLink,
+        'messengerLink': messengerLink,
+        'base64': base64,
+      });
+
   // ---------------- Transactions ----------------
 
   static Future<dynamic> getTransactions() => _getData('getTransactions');
