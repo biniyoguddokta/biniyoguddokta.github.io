@@ -430,31 +430,89 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     return null;
   }
 
+  // ---- ২. মেসেজ ৪ অনুযায়ী Theme এবং StatefulBuilder যুক্ত করা হয়েছে ----
   Future<Map<String, dynamic>?> _chooseStatementExport() async {
     var allMonths = true;
     var month = DateTime.now().month;
     var year = DateTime.now().year;
     const monthNames = ['জানুয়ারি','ফেব্রুয়ারি','মার্চ','এপ্রিল','মে','জুন','জুলাই','আগস্ট','সেপ্টেম্বর','অক্টোবর','নভেম্বর','ডিসেম্বর'];
+    
     return showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
-        backgroundColor: kNavyCard,
-        title: const Text('স্টেটমেন্টের সময় ও ফরম্যাট', style: TextStyle(color: kTextPrimary)),
-        content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          DropdownButtonFormField<bool>(value: allMonths, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'সময়কাল', labelStyle: TextStyle(color: kTextSecondary)), items: const [DropdownMenuItem(value: true, child: Text('সব মাসের হিসাব')), DropdownMenuItem(value: false, child: Text('নির্দিষ্ট মাস'))], onChanged: (v) => setDialogState(() => allMonths = v ?? true)),
-          if (!allMonths) ...[
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(value: month, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'মাস'), items: List.generate(12,(i)=>DropdownMenuItem(value:i+1,child:Text(monthNames[i]))), onChanged:(v)=>setDialogState(()=>month=v??month)),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(value: year, dropdownColor: kNavyCardAlt, decoration: const InputDecoration(labelText: 'বছর'), items: List.generate(25,(i)=>DateTime.now().year-i).map((y)=>DropdownMenuItem(value:y,child:Text('$y'))).toList(), onChanged:(v)=>setDialogState(()=>year=v??year)),
-          ],
-        ])),
-        actions: [
-          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('বাতিল')),
-          OutlinedButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'png','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.image_outlined),label:const Text('PNG')),
-          FilledButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'pdf','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.picture_as_pdf),label:const Text('PDF')),
-        ],
-      )),
+      builder: (dialogContext) => Theme(
+        data: Theme.of(dialogContext).copyWith(
+          brightness: Brightness.dark,
+          colorScheme: const ColorScheme.dark(
+            primary: kGoldAccent,
+            onPrimary: Colors.black,
+            surface: kNavyCard,
+            onSurface: Colors.white,
+          ),
+          textTheme: Theme.of(dialogContext).textTheme.apply(
+            bodyColor: Colors.white,
+            displayColor: Colors.white,
+          ),
+        ),
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            backgroundColor: kNavyCard,
+            title: const Text('স্টেটমেন্টের সময় ও ফরম্যাট', style: TextStyle(color: kTextPrimary)),
+            content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, children: [
+              
+              // ---- ৩. Dropdown এ style এবং iconEnabledColor যুক্ত করা হয়েছে ----
+              DropdownButtonFormField<bool>(
+                value: allMonths, 
+                dropdownColor: kNavyCardAlt, 
+                style: const TextStyle(color: Colors.white),
+                iconEnabledColor: kGoldAccent,
+                decoration: const InputDecoration(
+                  labelText: 'সময়কাল', 
+                  labelStyle: TextStyle(color: kTextSecondary)
+                ), 
+                items: const [
+                  DropdownMenuItem(value: true, child: Text('সব মাসের হিসাব')), 
+                  DropdownMenuItem(value: false, child: Text('নির্দিষ্ট মাস'))
+                ], 
+                onChanged: (v) => setDialogState(() => allMonths = v ?? true)
+              ),
+              
+              if (!allMonths) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  value: month, 
+                  dropdownColor: kNavyCardAlt, 
+                  style: const TextStyle(color: Colors.white),
+                  iconEnabledColor: kGoldAccent,
+                  decoration: const InputDecoration(
+                    labelText: 'মাস',
+                    labelStyle: TextStyle(color: kTextSecondary)
+                  ), 
+                  items: List.generate(12,(i)=>DropdownMenuItem(value:i+1,child:Text(monthNames[i]))), 
+                  onChanged:(v)=>setDialogState(()=>month=v??month)
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  value: year, 
+                  dropdownColor: kNavyCardAlt, 
+                  style: const TextStyle(color: Colors.white),
+                  iconEnabledColor: kGoldAccent,
+                  decoration: const InputDecoration(
+                    labelText: 'বছর',
+                    labelStyle: TextStyle(color: kTextSecondary)
+                  ), 
+                  items: List.generate(25,(i)=>DateTime.now().year-i).map((y)=>DropdownMenuItem(value:y,child:Text('$y'))).toList(), 
+                  onChanged:(v)=>setDialogState(()=>year=v??year)
+                ),
+              ],
+            ])),
+            actions: [
+              TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('বাতিল')),
+              OutlinedButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'png','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.image_outlined),label:const Text('PNG')),
+              FilledButton.icon(onPressed:()=>Navigator.pop(ctx,{'format':'pdf','all':allMonths,'month':month,'year':year}),icon:const Icon(Icons.picture_as_pdf),label:const Text('PDF')),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -685,24 +743,46 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           .replaceFirst(RegExp(r'^880'), '')
           .replaceFirst(RegExp(r'^0'), '');
 
+      // ---- ১. Member ID যুক্ত করে চুক্তি খোঁজার লজিক ----
+      final targetPhone = normalizePhone(memberPhone);
+      final targetName = memberName.trim().toLowerCase();
+      
+      final targetMemberId = (
+        widget.member['MemberID'] ??
+        widget.member['memberId'] ??
+        widget.member['MemberNo'] ??
+        widget.member['memberNo'] ??
+        ''
+      ).toString().trim().toLowerCase();
+
       final contractRows =
           installmentRaw is Map && installmentRaw['contracts'] is List
               ? (installmentRaw['contracts'] as List)
                   .whereType<Map>()
                   .map((e) => Map<String, dynamic>.from(e))
                   .where((c) {
+                  
                   final phone = normalizePhone(
-                    '${c['MemberPhone'] ?? c['memberPhone'] ?? ''}',
+                    '${c['MemberPhone'] ?? c['memberPhone'] ?? c['Phone'] ?? ''}',
                   );
 
-                  final name = '${c['MemberName'] ?? c['memberName'] ?? ''}'
-                      .trim()
-                      .toLowerCase();
+                  final name = (
+                    c['MemberName'] ?? 
+                    c['memberName'] ?? 
+                    ''
+                  ).toString().trim().toLowerCase();
 
-                  return (normalizePhone(memberPhone).isNotEmpty &&
-                          phone == normalizePhone(memberPhone)) ||
-                      (name.isNotEmpty &&
-                          name == memberName.toLowerCase());
+                  final memberId = (
+                    c['MemberID'] ??
+                    c['memberId'] ??
+                    c['MemberNo'] ??
+                    c['memberNo'] ??
+                    ''
+                  ).toString().trim().toLowerCase();
+
+                  return (targetPhone.isNotEmpty && phone == targetPhone) ||
+                      (targetMemberId.isNotEmpty && memberId == targetMemberId) ||
+                      (targetName.isNotEmpty && name == targetName);
                 }).toList()
               : <Map<String, dynamic>>[];
 
@@ -711,10 +791,18 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             normalizePhone('${v['MemberPhone'] ?? v['Phone'] ?? ''}');
 
         final name = '${v['MemberName'] ?? ''}'.trim().toLowerCase();
+        
+        final memberId = (
+          v['MemberID'] ??
+          v['memberId'] ??
+          v['MemberNo'] ??
+          v['memberNo'] ??
+          ''
+        ).toString().trim().toLowerCase();
 
-        return (normalizePhone(memberPhone).isNotEmpty &&
-                phone == normalizePhone(memberPhone)) ||
-            (name.isNotEmpty && name == memberName.toLowerCase());
+        return (targetPhone.isNotEmpty && phone == targetPhone) ||
+            (targetMemberId.isNotEmpty && memberId == targetMemberId) ||
+            (targetName.isNotEmpty && name == targetName);
       }).toList();
 
       double invested = 0;
