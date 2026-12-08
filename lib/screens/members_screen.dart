@@ -128,8 +128,26 @@ class _MembersScreenState extends State<MembersScreen> {
                                 radius: 25,
                                 backgroundColor: const Color(0xFF142F52),
                                 child: photo == null
-                                    ? Text(name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
-                                    : ClipOval(child: SizedBox(width: 50, height: 50, child: Image(image: photo, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Center(child: Text(name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))))),
+                                    ? Text(
+                                        name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                      )
+                                    : ClipOval(
+                                        child: SizedBox(
+                                          width: 50,
+                                          height: 50,
+                                          child: Image(
+                                            image: photo,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => Center(
+                                              child: Text(
+                                                name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+                                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                               ),
                               title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               subtitle: Text(designation, style: TextStyle(color: isAdmin ? const Color(0xFF142F52) : Colors.grey, fontWeight: isAdmin ? FontWeight.bold : FontWeight.normal)),
