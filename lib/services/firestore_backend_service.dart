@@ -35,7 +35,11 @@ class FirestoreBackendService {
     }
     return _db.collection('_ids').doc().id;
   }
-  static Map<String, dynamic> _withId(QueryDocumentSnapshot<Map<String, dynamic>> d) => {...d.data(), '_docId': d.id, 'id': d.data()['id'] ?? d.id};
+  static Map<String, dynamic> _withId(QueryDocumentSnapshot<Map<String, dynamic>> d) {
+    final data = d.data();
+    final photo = data['ProfilePicUrl'] ?? data['profilePicUrl'] ?? data['profilePic'] ?? data['ProfilePic'];
+    return {...data, if (photo != null && photo.toString().isNotEmpty) 'ProfilePicUrl': photo, '_docId': d.id, 'id': data['id'] ?? d.id};
+  }
 
   static Future<List<Map<String, dynamic>>> _read(String name, {String? legacyName}) async {
     final live = await _db.collection(name).limit(2000).get();
@@ -202,17 +206,23 @@ class FirestoreBackendService {
   static Future<Map<String, dynamic>> post(String action, Map<String, dynamic> data) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) throw StateError('Firebase login session পাওয়া যায়নি।');
-    if (action == 'updateRole' || action == 'updateDesignation' || action == 'updatePin' || action == 'updateProfilePic') {
+    if (action == 'updateRole' || action == 'updateDesignation' || action == 'updatePin' || action == 'updateProfilePic' || action == 'updateMemberProfile') {
       final phone = (data['phone'] ?? '').toString();
       final memberRef = await _findRecord('members', ['phone','Phone'], phone);
       if (memberRef == null) throw StateError('সদস্য পাওয়া যায়নি।');
       final patch = <String, dynamic>{'updatedAt': FieldValue.serverTimestamp()};
       if (action == 'updateRole') { patch['role'] = data['newRole']; patch['Role'] = data['newRole']; }
       if (action == 'updateDesignation') { patch['designation'] = data['designation']; patch['Designation'] = data['designation']; }
-      if (action == 'updateProfilePic') {
+      if (action == 'updateProfilePic' || action == 'updateMemberProfile') {
         final image = (data['base64'] ?? '').toString();
-        if (image.length > 850000) throw StateError('ছবিটি Firestore document limit-এর জন্য বড়। আরও ছোট/কমপ্রেস করা ছবি দিন।');
-        patch['profilePic'] = image; patch['ProfilePic'] = image;
+        if (image.isNotEmpty) {
+          if (image.length > 700000) throw StateError('ছবিটি বড়। ছোট ছবি নির্বাচন করুন।');
+          patch['profilePic'] = image;
+        }
+        if (action == 'updateMemberProfile') {
+          patch['whatsappLink'] = (data['whatsappLink'] ?? '').toString().trim();
+          patch['messengerLink'] = (data['messengerLink'] ?? '').toString().trim();
+        }
       }
       await memberRef.set(patch, SetOptions(merge: true));
       return {'status': 'success', 'message': 'তথ্য আপডেট হয়েছে।'};
