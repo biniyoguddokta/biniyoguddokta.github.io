@@ -259,6 +259,140 @@ class _CollectionScreenState extends State<CollectionScreen> {
     );
   }
 
+  Widget _readOnlyView(List<dynamic> deposits) {
+    final selectedDeposits = _selectedDateDeposits;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF6817D8), Color(0xFF3422C8)],
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'নির্বাচিত মাসের মোট জমা',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        '৳ ${_monthTotal.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 27,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${_paidMemberNames.length} জন সদস্য জমা দিয়েছেন',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.savings_rounded,
+                    color: Color(0xFFFFD36A), size: 48),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _calendar(),
+          const SizedBox(height: 16),
+          _readOnlyDepositSection(
+            title: 'নির্বাচিত দিনের জমা',
+            emptyMessage: 'এই তারিখে কোনো জমা পাওয়া যায়নি',
+            records: selectedDeposits,
+          ),
+          const SizedBox(height: 14),
+          _readOnlyDepositSection(
+            title: 'এই মাসের সকল জমা',
+            emptyMessage: 'এই মাসে কোনো জমা পাওয়া যায়নি',
+            records: deposits,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _readOnlyDepositSection({
+    required String title,
+    required String emptyMessage,
+    required List<dynamic> records,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.receipt_long_rounded,
+                  color: _purple, size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(title,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+              Text('${records.length}টি',
+                  style: const TextStyle(
+                      color: _purple, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (records.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(emptyMessage,
+                  style: const TextStyle(color: Colors.black54, fontSize: 12)),
+            )
+          else
+            ...records.map((tx) {
+              final name = (tx['MemberName'] ?? 'সদস্য').toString();
+              final amount = _number(tx['Amount']);
+              final rawDate = (tx['Date'] ?? '').toString();
+              final note = (tx['Note'] ?? tx['note'] ?? 'মাসিক জমা').toString();
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(
+                  radius: 17,
+                  backgroundColor: Color(0xFFE9F8F0),
+                  child: Icon(Icons.check_rounded, color: _green, size: 18),
+                ),
+                title: Text(name,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('$note • $rawDate',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: Text(
+                  '৳ ${amount.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    color: _green,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final deposits = _monthDeposits;
@@ -276,7 +410,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : !_isAdmin
-              ? const Center(child: Text('শুধুমাত্র Admin জমা দিতে পারবেন'))
+              ? _readOnlyView(deposits)
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.all(16), children: [
