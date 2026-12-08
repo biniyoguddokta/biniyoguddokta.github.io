@@ -1,11 +1,16 @@
 
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
+import '../services/pdf_document_service.dart';
 import '../app_state.dart';
 import 'login_screen.dart';
 import 'app_settings_screen.dart';
@@ -21,6 +26,8 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> {
   String name = "", role = "", phone = "", profilePicUrl = "";
+  String memberNo = "", joinDate = "", address = "";
+  String facebookUrl = "", whatsappUrl = "", googleUrl = "";
 
   bool isLoadingStats = true;
   bool isUploading = false;
@@ -69,7 +76,93 @@ class _MoreScreenState extends State<MoreScreen> {
       }
     });
 
+    _loadProfileDetails();
     _fetchStats();
+  }
+
+
+  Future<void> _loadProfileDetails() async {
+    try {
+      final members = await ApiService.getAllMembers();
+      if (members is! List) return;
+      String clean(String value) {
+        final digits = value.replaceAll(RegExp(r'\D'), '');
+        return digits.startsWith('0') ? digits.substring(1) : digits;
+      }
+      final current = members.cast<dynamic>().firstWhere((m) {
+        if (m is! Map) return false;
+        return clean((m['Phone'] ?? m['phone'] ?? '').toString()) == clean(phone);
+      }, orElse: () => null);
+      if (current is! Map || !mounted) return;
+      String pick(List<String> keys) {
+        for (final key in keys) {
+          final value = current[key];
+          if (value != null && value.toString().trim().isNotEmpty) return value.toString().trim();
+        }
+        return '';
+      }
+      setState(() {
+        memberNo = pick(['MemberID', 'MemberId', 'memberId', 'MemberNo', 'memberNo', 'ID']);
+        joinDate = pick(['JoinDate', 'joinDate', 'JoiningDate', 'joiningDate', 'Date']);
+        address = pick(['Address', 'address', 'PresentAddress', 'presentAddress']);
+        facebookUrl = pick(['Facebook', 'facebook', 'FacebookUrl', 'facebookUrl']);
+        whatsappUrl = pick(['WhatsApp', 'Whatsapp', 'whatsapp', 'WhatsAppUrl', 'whatsappUrl']);
+        googleUrl = pick(['Google', 'google', 'GoogleUrl', 'googleUrl']);
+      });
+    } catch (e) { debugPrint('Profile details load failed: $e'); }
+  }
+
+  Future<void> _openSocial(String value, String kind) async {
+    if (value.trim().isEmpty) {
+      _showMessage('$kind লিংক যুক্ত করা হয়নি।');
+      return;
+    }
+    final raw = kind == 'WhatsApp' && !value.startsWith('http') ? 'https://wa.me/${value.replaceAll(RegExp(r'\D'), '')}' : value;
+    final uri = Uri.tryParse(raw.startsWith('http') ? raw : 'https://$raw');
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      _showMessage('$kind লিংক খোলা যায়নি।', isError: true);
+    }
+  }
+
+  Future<void> _downloadStatement({required bool organization}) async {
+    final all = organization ? await ApiService.getTransactions() : myTransactions;
+    final rows = all is List ? all.whereType<Map>().toList() : <Map>[];
+    if (!mounted) return;
+    String period = 'সকল মাস';
+    final monthOptions = <String>{'সকল মাস'};
+    for (final tx in rows) {
+      final date = (tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString();
+      final parsed = DateTime.tryParse(date);
+      if (parsed != null) monthOptions.add('${parsed.year}-${parsed.month.toString().padLeft(2, '0')}');
+    }
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+      title: Text(organization ? 'সম্পূর্ণ সংগঠনের হিসাব' : 'আমার হিসাব'),
+      content: DropdownButtonFormField<String>(value: period, decoration: const InputDecoration(labelText: 'সময় নির্বাচন'), items: monthOptions.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(), onChanged: (v) { if (v != null) setDialogState(() => period = v); }),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('বাতিল')), ElevatedButton(onPressed: () async {
+        Navigator.pop(dialogContext);
+        final selected = period == 'সকল মাস' ? rows : rows.where((tx) {
+          final d = DateTime.tryParse((tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString());
+          return d != null && '${d.year}-${d.month.toString().padLeft(2, '0')}' == period;
+        }).toList();
+        final table = <List<String>>[['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ']];
+        for (final tx in selected) {
+          table.add(['${(tx['Date'] ?? tx['date'] ?? '').toString()}\n${(tx['MemberName'] ?? tx['memberName'] ?? '').toString()}', '${(tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? '').toString()}\n৳ ${tx['Amount'] ?? tx['amount'] ?? 0}']);
+        }
+        final title = '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
+        try {
+          final doc = await PdfDocumentService.create(type: 'statement', title: title, rows: table);
+          await PdfDocumentService.share(doc);
+          if (mounted) _showMessage('PDF স্টেটমেন্ট তৈরি হয়েছে।');
+        } catch (e) { if (mounted) _showMessage('স্টেটমেন্ট তৈরি করা যায়নি: $e', isError: true); }
+      }, child: const Text('PDF তৈরি ও শেয়ার')), ElevatedButton(onPressed: () async {
+        Navigator.pop(dialogContext);
+        final selected = period == 'সকল মাস' ? rows : rows.where((tx) {
+          final d = DateTime.tryParse((tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString());
+          return d != null && '${d.year}-${d.month.toString().padLeft(2, '0')}' == period;
+        }).toList();
+        await _shareStatementPng(selected, '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period');
+      }, child: const Text('PNG তৈরি ও শেয়ার'))],
+    )));
   }
 
   double _amountOf(dynamic value) {
@@ -351,6 +444,87 @@ class _MoreScreenState extends State<MoreScreen> {
       if (mounted) {
         setState(() => isUploading = false);
       }
+    }
+  }
+
+  Future<void> _shareStatementPng(List<Map> rows, String title) async {
+    final boundaryKey = GlobalKey();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 620,
+            height: 420,
+            child: SingleChildScrollView(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: Material(
+                  color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('বিনিয়োগ উদ্যোক্তা', textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.darkGreen)),
+                        const SizedBox(height: 6),
+                        Text(title, textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const Divider(height: 24),
+                        ...rows.map((tx) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: Text(
+                                '${tx['Date'] ?? tx['date'] ?? ''}\n${tx['MemberName'] ?? tx['memberName'] ?? ''}',
+                                style: const TextStyle(fontSize: 12, color: AppColors.text))),
+                              const SizedBox(width: 12),
+                              Expanded(child: Text(
+                                '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(fontSize: 12, color: AppColors.text))),
+                            ],
+                          ),
+                        )),
+                        const Divider(height: 1),
+                        const SizedBox(height: 12),
+                        Text('তৈরির তারিখ: ${DateTime.now()}',
+                          style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('বন্ধ')),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  await WidgetsBinding.instance.endOfFrame;
+                  final render = boundaryKey.currentContext?.findRenderObject();
+                  if (render is! RenderRepaintBoundary) throw Exception('PNG preview unavailable');
+                  final image = await render.toImage(pixelRatio: 2.5);
+                  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+                  if (data == null) throw Exception('PNG encode failed');
+                  final bytes = data.buffer.asUint8List();
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  await Share.shareXFiles([XFile.fromData(bytes, mimeType: 'image/png', name: 'statement_${DateTime.now().millisecondsSinceEpoch}.png')], text: title);
+                } catch (e) {
+                  if (mounted) _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
+                }
+              },
+              child: const Text('PNG শেয়ার'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
     }
   }
 
@@ -753,464 +927,64 @@ class _MoreScreenState extends State<MoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark =
-        Theme.of(context).brightness == Brightness.dark;
-
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final displayTotalProfit = myProfitShare;
-
+    final bg = isDark ? const Color(0xFF101B17) : const Color(0xFFF3F6F4);
     return Scaffold(
-      backgroundColor: isDark
-          ? const Color(0xFF121212)
-          : const Color(0xFFF5F7FA),
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(22, 42, 22, 34),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF101D35),
-                    Color(0xFF17365D),
-                    Color(0xFF244B73),
-                  ],
-                ),
-                borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(30),
-                  bottomRight: Radius.circular(30),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.account_circle_outlined,
-                          color: Color(0xFFD8C39A), size: 19),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'আমার প্রোফাইল',
-                        style: TextStyle(
-                          color: Color(0xFFD8C39A),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: .4,
-                        ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(.10),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: Text(
-                          _isAdmin ? 'অ্যাডমিন' : 'সদস্য',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 25),
-                  GestureDetector(
-                    onTap: profilePicUrl.isNotEmpty
-                        ? _showFullImage
-                        : _pickAndUploadProfilePic,
-                    child: Stack(
-                      alignment: Alignment.bottomRight,
-                      children: [
-                        Container(
-                          width: 112,
-                          height: 112,
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFD8C39A),
-                              width: 2.2,
-                            ),
-                            color: Colors.white.withOpacity(.12),
-                          ),
-                          child: ClipOval(
-                            child: profilePicUrl.isEmpty
-                                ? const ColoredBox(
-                                    color: Color(0xFFE9EDF3),
-                                    child: Icon(Icons.person_rounded,
-                                        size: 62, color: Color(0xFF17365D)),
-                                  )
-                                : (profilePicUrl.startsWith('data:image/')
-                                    ? Image.memory(
-                                        base64Decode(profilePicUrl.substring(
-                                            profilePicUrl.indexOf(',') + 1)),
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            const Icon(Icons.person_rounded,
-                                                size: 62,
-                                                color: Color(0xFF17365D)),
-                                      )
-                                    : Image.network(
-                                        profilePicUrl,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            const ColoredBox(
-                                          color: Color(0xFFE9EDF3),
-                                          child: Icon(Icons.person_rounded,
-                                              size: 62,
-                                              color: Color(0xFF17365D)),
-                                        ),
-                                      )),
-                          ),
-                        ),
-                        Material(
-                          color: const Color(0xFFD8C39A),
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: _pickAndUploadProfilePic,
-                            child: SizedBox(
-                              width: 34,
-                              height: 34,
-                              child: Center(
-                                child: isUploading
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Color(0xFF17365D)),
-                                      )
-                                    : const Icon(Icons.camera_alt_rounded,
-                                        size: 17, color: Color(0xFF17365D)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _isAdmin ? 'অ্যাডমিন' : 'সাধারণ সদস্য',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 14,
-                      letterSpacing: .2,
-                    ),
-                  ),
-                  if (phone.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 13, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(.08),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Text(
-                        phone,
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextButton.icon(
-                    onPressed: _pickAndUploadProfilePic,
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('প্রোফাইল ছবি পরিবর্তন'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFD8C39A),
-                      textStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Transform.translate(
-              offset: const Offset(0, -15),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15),
-                child: isLoadingStats
-                    ? const Center(
-                        child: CircularProgressIndicator(),
-                      )
-                    : Column(
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  Color(0xFF0D1F3C),
-                                  Color(0xFF142F52),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF142F52)
-                                      .withOpacity(.25),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.spaceBetween,
-                              children: [
-                                Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      "মোট বিনিয়োগ",
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      _showInvestment
-                                          ? "৳ ${totalDeposit.toStringAsFixed(0)}"
-                                          : "৳ ******",
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                IconButton(
-                                  icon: Icon(
-                                    _showInvestment
-                                        ? Icons.visibility
-                                        : Icons.visibility_off,
-                                    color: Colors.white,
-                                  ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _showInvestment =
-                                          !_showInvestment;
-                                    });
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 15),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _showHistoryDialog(
-                                    "আমার লাভের হিস্ট্রি",
-                                    myTransactions
-                                        .where(
-                                          (tx) =>
-                                              tx is Map &&
-                                              (tx['Type'] ??
-                                                      tx['type']) ==
-                                                  'আয়',
-                                        )
-                                        .toList(),
-                                    false,
-                                  ),
-                                  child: _buildStatCard(
-                                    "মোট লাভ",
-                                    "৳ ${displayTotalProfit.toStringAsFixed(0)}",
-                                    Icons.trending_up,
-                                    Colors.green,
-                                    isDark,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _showHistoryDialog(
-                                    "আমার জমার হিস্ট্রি",
-                                    myTransactions
-                                        .where((tx) {
-                                          if (tx is! Map) return false;
-
-                                          final type =
-                                              tx['Type'] ?? tx['type'];
-
-                                          return type == 'জমা' ||
-                                              type == 'বিলম্ব ফী';
-                                        }).toList(),
-                                    false,
-                                  ),
-                                  child: _buildStatCard(
-                                    "মোট জমা",
-                                    "৳ ${totalDeposit.toStringAsFixed(0)}",
-                                    Icons.account_balance_wallet,
-                                    Colors.teal,
-                                    isDark,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _showHistoryDialog(
-                                    "আমার বিনিয়োগ",
-                                    myInvestments,
-                                    true,
-                                  ),
-                                  child: _buildStatCard(
-                                    "সক্রিয় প্রকল্প",
-                                    "$activeProjects টি",
-                                    Icons.layers,
-                                    Colors.orange,
-                                    isDark,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-              ),
-            ),
-
-            if (_isAdmin)
-              _buildMenuTile(
-                Icons.cloud_sync_outlined,
-                "Firebase Migration Preview",
-                () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const MigrationPreviewScreen(),
-                    ),
-                  );
-                },
-              ),
-
-            _buildMenuTile(
-              Icons.auto_awesome,
-              "উন্নত ফিচারসমূহ",
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const AdvancedFeaturesScreen(),
-                  ),
-                );
-              },
-            ),
-
-            _buildMenuTile(
-              Icons.notifications_none,
-              "নোটিফিকেশন সেটিংস",
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (c) =>
-                        const AppSettingsScreen(),
-                  ),
-                );
-              },
-            ),
-
-            _buildMenuTile(
-              Icons.security,
-              "সুরক্ষা ও গোপনীয়তা (পিন)",
-              _showPinChangeDialog,
-            ),
-
-            SwitchListTile(
-              secondary: const Icon(
-                Icons.dark_mode,
-                color: Colors.blueGrey,
-              ),
-              title: const Text(
-                "ডার্ক মোড",
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              value: themeNotifier.value == ThemeMode.dark,
-              activeColor: const Color(0xFF00796B),
-              onChanged: (val) async {
-                themeNotifier.value =
-                    val ? ThemeMode.dark : ThemeMode.light;
-
-                final prefs =
-                    await SharedPreferences.getInstance();
-
-                await prefs.setBool('isDarkMode', val);
-              },
-            ),
-
-            _buildMenuTile(
-              Icons.info_outline,
-              "অ্যাপ সম্পর্কে",
-              () {
-                showAboutDialog(
-                  context: context,
-                  applicationName: "বিনিয়োগ উদ্যোক্তা",
-                  applicationVersion: "1.0.0",
-                  children: [
-                    const Text("সমিতির সব হিসাব এক অ্যাপে।"),
-                  ],
-                );
-              },
-            ),
-
-            const SizedBox(height: 20),
-
-            ListTile(
-              leading: const Icon(
-                Icons.logout,
-                color: Colors.red,
-              ),
-              title: const Text(
-                "লগআউট",
-                style: TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              onTap: _logout,
-            ),
-
-            const SizedBox(height: 40),
-          ],
-        ),
-      ),
+      backgroundColor: bg,
+      body: SafeArea(bottom: false, child: SingleChildScrollView(
+        child: Column(children: [
+          _buildGreenHeader(),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 28), child: Column(children: [
+            _buildNameAndRole(),
+            const SizedBox(height: 16),
+            _buildProfileInfo(isDark),
+            const SizedBox(height: 16),
+            if (isLoadingStats) const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()) else ...[
+              Row(children: [
+                Expanded(child: _greenSummary('মোট লাভ', '৳ ${displayTotalProfit.toStringAsFixed(0)}', Icons.trending_up, () => _showHistoryDialog('আমার লাভের হিস্ট্রি', myTransactions.where((tx) => tx is Map && (tx['Type'] ?? tx['type']) == 'আয়').toList(), false))),
+                const SizedBox(width: 9),
+                Expanded(child: _greenSummary('আমার বিনিয়োগ', _showInvestment ? '৳ ${totalInvestment.toStringAsFixed(0)}' : '৳ ******', Icons.account_balance_wallet, () => _showHistoryDialog('আমার বিনিয়োগ', myInvestments, true))),
+                const SizedBox(width: 9),
+                Expanded(child: _goldSummary('সক্রিয় প্রকল্প', '$activeProjects টি', Icons.layers, () => _showHistoryDialog('আমার জমার হিস্ট্রি', myTransactions, false))),
+              ]),
+              const SizedBox(height: 12),
+              _whiteCard(isDark, child: Row(children: [const Expanded(child: Text('মোট জমা', style: TextStyle(fontWeight: FontWeight.w600))), Text(_showInvestment ? '৳ ${totalDeposit.toStringAsFixed(0)}' : '৳ ******', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.darkGreen)), IconButton(onPressed: () => setState(() => _showInvestment = !_showInvestment), icon: Icon(_showInvestment ? Icons.visibility : Icons.visibility_off, color: AppColors.green))])),
+            ],
+            const SizedBox(height: 16),
+            _whiteCard(isDark, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('স্টেটমেন্ট ডাউনলোড', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.darkGreen)), const SizedBox(height: 12), Row(children: [Expanded(child: _statementTile('আমার হিসাব', 'শুধু নিজের প্রোফাইল', [AppColors.darkGreen, AppColors.green], Colors.white, () => _downloadStatement(organization: false))), const SizedBox(width: 10), Expanded(child: _statementTile('সম্পূর্ণ সংগঠনের হিসাব', 'সকল সদস্যের', [AppColors.goldMid, AppColors.goldDark], const Color(0xFF2B1F00), () => _downloadStatement(organization: true)))])])),
+            const SizedBox(height: 16),
+            _whiteCard(isDark, padding: EdgeInsets.zero, child: Column(children: [
+              if (_isAdmin) _menuRow(Icons.cloud_sync_outlined, 'Firebase Migration Preview', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MigrationPreviewScreen()))),
+              _menuRow(Icons.auto_awesome, 'উন্নত ফিচারসমূহ', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedFeaturesScreen()))),
+              _menuRow(Icons.notifications_none_rounded, 'নোটিফিকেশন সেটিংস', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppSettingsScreen()))),
+              _menuRow(Icons.security, 'সুরক্ষা ও গোপনীয়তা (PIN)', _showPinChangeDialog),
+              ValueListenableBuilder<ThemeMode>(valueListenable: themeNotifier, builder: (_, mode, __) => SwitchListTile(secondary: const Icon(Icons.dark_mode, color: AppColors.green), title: const Text('ডার্ক মোড'), value: mode == ThemeMode.dark, activeColor: AppColors.green, onChanged: (v) async { themeNotifier.value = v ? ThemeMode.dark : ThemeMode.light; final prefs = await SharedPreferences.getInstance(); await prefs.setBool('isDarkMode', v); })),
+              _menuRow(Icons.info_outline, 'অ্যাপ সম্পর্কে', () => showAboutDialog(context: context, applicationName: 'বিনিয়োগ উদ্যোক্তা', applicationVersion: '1.0.0', children: const [Text('সমিতির সব হিসাব এক অ্যাপে।')]))
+            ])),
+            const SizedBox(height: 16),
+            SizedBox(width: double.infinity, height: 56, child: ElevatedButton.icon(onPressed: _logout, icon: const Icon(Icons.logout), label: const Text('লগআউট', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), style: ElevatedButton.styleFrom(backgroundColor: AppColors.logout, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), elevation: 0))),
+          ])),
+        ]),
+      )),
     );
   }
+
+  Widget _buildGreenHeader() => Container(width: double.infinity, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AppColors.darkGreen, Color(0xFF006B3F)]), borderRadius: BorderRadius.vertical(bottom: Radius.circular(36))), child: Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 28), child: Column(children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () {}, icon: const Icon(Icons.person_outline, color: Colors.white)), const Text('প্রোফাইল', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)), IconButton(onPressed: _showPinChangeDialog, icon: const Icon(Icons.edit_outlined, color: Colors.white))]), const SizedBox(height: 12), Stack(children: [Container(padding: const EdgeInsets.all(4), decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.greenLight), child: GestureDetector(onTap: profilePicUrl.isNotEmpty ? _showFullImage : _pickAndUploadProfilePic, child: CircleAvatar(radius: 52, backgroundColor: const Color(0xFF0F8A52), backgroundImage: profilePicUrl.isNotEmpty && !profilePicUrl.startsWith('data:image/') ? NetworkImage(profilePicUrl) : null, child: profilePicUrl.startsWith('data:image/') ? ClipOval(child: Image.memory(base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)), width: 104, height: 104, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, size: 56, color: Color(0xFFD9FFE9)))) : profilePicUrl.isEmpty ? const Icon(Icons.person, size: 56, color: Color(0xFFD9FFE9)) : null))), Positioned(right: 0, bottom: 2, child: GestureDetector(onTap: _pickAndUploadProfilePic, child: Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.goldMid, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)), child: isUploading ? const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.photo_camera_outlined, size: 18, color: Colors.white))))]), const SizedBox(height: 15), Row(mainAxisAlignment: MainAxisAlignment.center, children: [_socialCircle(const Color(0xFF1877F2), const Icon(Icons.facebook, color: Colors.white, size: 27), () => _openSocial(facebookUrl, 'Facebook')), const SizedBox(width: 14), _socialCircle(const Color(0xFF25D366), const Icon(Icons.chat_rounded, color: Colors.white, size: 25), () => _openSocial(whatsappUrl, 'WhatsApp')), const SizedBox(width: 14), _socialCircle(Colors.white, const Text('G', style: TextStyle(color: Color(0xFF4285F4), fontSize: 25, fontWeight: FontWeight.w800)), () => _openSocial(googleUrl, 'Google'))])])));
+
+  Widget _socialCircle(Color color, Widget child, VoidCallback onTap) => InkWell(onTap: onTap, customBorder: const CircleBorder(), child: Container(width: 48, height: 48, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: child));
+
+  Widget _buildNameAndRole() => Column(children: [Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w700, color: AppColors.darkGreen)), const SizedBox(height: 8), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6), decoration: BoxDecoration(color: AppColors.gold, borderRadius: BorderRadius.circular(999)), child: Text(_isAdmin ? 'অ্যাডমিন' : 'সাধারণ সদস্য', style: const TextStyle(color: Color(0xFF3A2A00), fontSize: 15, fontWeight: FontWeight.w600)))]);
+
+  Widget _buildProfileInfo(bool isDark) => _whiteCard(isDark, padding: EdgeInsets.zero, child: Column(children: [_infoRow('সদস্য নং', memberNo.isEmpty ? '—' : memberNo, 'মোবাইল', phone.isEmpty ? '—' : phone, true), const Divider(height: 1, color: AppColors.divider), _infoRow('যোগদানের তারিখ', joinDate.isEmpty ? '—' : joinDate, 'ঠিকানা', address.isEmpty ? '—' : address, false)]));
+  Widget _infoRow(String a, String av, String b, String bv, bool first) => IntrinsicHeight(child: Row(children: [_infoCell(a, av, true), Container(width: 1, color: AppColors.divider), _infoCell(b, bv, false)]));
+  Widget _infoCell(String label, String value, bool left) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)), const SizedBox(height: 4), Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.text))])));
+
+  Widget _greenSummary(String label, String value, IconData icon, VoidCallback onTap) => Expanded(child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: Container(height: 105, padding: const EdgeInsets.all(10), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF0B7A45), Color(0xFF06A25A)]), borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: AppColors.darkGreen.withOpacity(.12), blurRadius: 10, offset: const Offset(0, 4))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: const Color(0xFFD9FFE9), size: 19), Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFFD9FFE9))), FittedBox(child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)))]))));
+  Widget _goldSummary(String label, String value, IconData icon, VoidCallback onTap) => Expanded(child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: Container(height: 105, padding: const EdgeInsets.all(10), decoration: BoxDecoration(gradient: const LinearGradient(colors: [AppColors.goldMid, AppColors.goldDark]), borderRadius: BorderRadius.circular(16)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: const Color(0xFF3A2A00), size: 19), Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF3A2A00))), FittedBox(child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF2B1F00))))]))));
+  Widget _statementTile(String title, String subtitle, List<Color> colors, Color textColor, VoidCallback onTap) => InkWell(onTap: onTap, borderRadius: BorderRadius.circular(15), child: Container(minHeight: 86, padding: const EdgeInsets.all(12), decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors), borderRadius: BorderRadius.circular(15)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textColor)), const SizedBox(height: 4), Text(subtitle, style: TextStyle(fontSize: 11, color: textColor)), const SizedBox(height: 7), Icon(Icons.picture_as_pdf_rounded, color: textColor, size: 19)])));
+  Widget _whiteCard(bool isDark, {required Widget child, EdgeInsets padding = const EdgeInsets.all(15)}) => Container(width: double.infinity, padding: padding, decoration: BoxDecoration(color: isDark ? const Color(0xFF1D2A24) : Colors.white, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: AppColors.darkGreen.withOpacity(.07), blurRadius: 14, offset: const Offset(0, 4))]), child: child);
+  Widget _menuRow(IconData icon, String title, VoidCallback onTap) => ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 16), leading: Icon(icon, color: AppColors.green), title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)), trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF7A8F84)), onTap: onTap);
 
   Widget _buildStatCard(
     String title,
