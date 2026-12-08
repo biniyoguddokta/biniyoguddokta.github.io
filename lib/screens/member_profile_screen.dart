@@ -58,8 +58,22 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   String _whatsappLink = '';
   String _messengerLink = '';
 
-  String get _photoUrl =>
-      (widget.member['ProfilePicUrl'] ?? '').toString();
+  String get _photoUrl => (widget.member['ProfilePicUrl'] ?? widget.member['profilePicUrl'] ?? widget.member['profilePic'] ?? widget.member['ProfilePic'] ?? '').toString();
+
+  ImageProvider? get _photoProvider {
+    final raw = _photoUrl.trim();
+    if (raw.isEmpty) return null;
+    if (raw.startsWith('data:image/')) {
+      final comma = raw.indexOf(',');
+      if (comma > 0) {
+        try { return MemoryImage(base64Decode(raw.substring(comma + 1))); } catch (_) { return null; }
+      }
+    }
+    if (!raw.startsWith('http') && raw.length > 100) {
+      try { return MemoryImage(base64Decode(raw)); } catch (_) { return null; }
+    }
+    return NetworkImage(raw);
+  }
 
   String get memberName =>
       (widget.member['Name'] ?? '').toString().trim();
@@ -85,111 +99,55 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
   Future<void> _loadSocialLinks() async {
     final prefs = await SharedPreferences.getInstance();
-
     final currentPhone = (prefs.getString('userPhone') ?? '')
         .replaceAll(RegExp(r'\D'), '')
         .replaceFirst(RegExp(r'^880'), '')
         .replaceFirst(RegExp(r'^0'), '');
-
-    final isAdmin =
-        (prefs.getString('userRole') ?? '').toLowerCase() == 'admin';
-
+    final isAdmin = (prefs.getString('userRole') ?? '').toLowerCase() == 'admin';
     if (!mounted) return;
-
     setState(() {
-      _canEditSocial = isAdmin ||
-          (currentPhone.isNotEmpty && currentPhone == _socialKey);
-
-      _whatsappLink =
-          prefs.getString('social_whatsapp_$_socialKey') ?? '';
-
-      _messengerLink =
-          prefs.getString('social_messenger_$_socialKey') ?? '';
+      _canEditSocial = isAdmin || (currentPhone.isNotEmpty && currentPhone == _socialKey);
+      _whatsappLink = (widget.member['whatsappLink'] ?? widget.member['WhatsAppLink'] ?? '').toString();
+      _messengerLink = (widget.member['messengerLink'] ?? widget.member['MessengerLink'] ?? '').toString();
     });
   }
 
   Future<void> _editSocialLinks() async {
     final wa = TextEditingController(text: _whatsappLink);
     final ms = TextEditingController(text: _messengerLink);
-
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: kNavyCard,
-        title: const Text(
-          'যোগাযোগের লিংক',
-          style: TextStyle(color: kTextPrimary),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: wa,
-                keyboardType: TextInputType.url,
-                style: const TextStyle(color: kTextPrimary),
-                decoration: const InputDecoration(
-                  labelText: 'WhatsApp নম্বর / লিংক',
-                  labelStyle: TextStyle(color: kTextSecondary),
-                  hintText: '8801XXXXXXXXX বা https://wa.me/...',
-                  hintStyle: TextStyle(color: kTextMuted),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ms,
-                keyboardType: TextInputType.url,
-                style: const TextStyle(color: kTextPrimary),
-                decoration: const InputDecoration(
-                  labelText: 'Facebook Messenger লিংক / ID',
-                  labelStyle: TextStyle(color: kTextSecondary),
-                  hintText: 'https://m.me/username',
-                  hintStyle: TextStyle(color: kTextMuted),
-                ),
-              ),
-            ],
-          ),
-        ),
+        title: const Text('সামাজিক যোগাযোগের লিংক', style: TextStyle(color: kTextPrimary)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: wa, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'WhatsApp নম্বর / লিংক', hintText: '01XXXXXXXXX বা https://wa.me/...')),
+          const SizedBox(height: 12),
+          TextField(controller: ms, keyboardType: TextInputType.url, style: const TextStyle(color: kTextPrimary), decoration: const InputDecoration(labelText: 'Facebook Messenger লিংক / ID', hintText: 'https://m.me/username')),
+        ])),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
-              'বাতিল',
-              style: TextStyle(color: kTextSecondary),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: kGoldAccent,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('সংরক্ষণ'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: kGoldAccent, foregroundColor: Colors.black), onPressed: () => Navigator.pop(ctx, true), child: const Text('সংরক্ষণ')),
         ],
       ),
     );
-
     if (ok == true) {
-      final prefs = await SharedPreferences.getInstance();
-
-      await prefs.setString(
-        'social_whatsapp_$_socialKey',
-        wa.text.trim(),
-      );
-
-      await prefs.setString(
-        'social_messenger_$_socialKey',
-        ms.text.trim(),
-      );
-
-      if (mounted) {
-        setState(() {
-          _whatsappLink = wa.text.trim();
-          _messengerLink = ms.text.trim();
-        });
+      try {
+        final result = await ApiService.updateMemberProfile(
+          phone: memberPhone,
+          whatsappLink: wa.text.trim(),
+          messengerLink: ms.text.trim(),
+        );
+        if (result['status'] != 'success') throw Exception(result['message'] ?? 'লিংক সংরক্ষণ হয়নি');
+        widget.member['whatsappLink'] = wa.text.trim();
+        widget.member['messengerLink'] = ms.text.trim();
+        if (mounted) setState(() { _whatsappLink = wa.text.trim(); _messengerLink = ms.text.trim(); });
+        ApiService.clearCache();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সামাজিক যোগাযোগের লিংক সংরক্ষিত হয়েছে')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('লিংক সংরক্ষণ হয়নি: $e')));
       }
     }
-
     wa.dispose();
     ms.dispose();
   }
@@ -335,74 +293,37 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   }
 
   Future<void> _changeMemberPhoto() async {
+    if (!_canEditPhoto || _uploadingPhoto) return;
     final image = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 82,
-      maxWidth: 1000,
-      maxHeight: 1000,
+      imageQuality: 42,
+      maxWidth: 520,
+      maxHeight: 520,
     );
-
-    if (image == null) return;
-
+    if (image == null || !mounted) return;
     setState(() => _uploadingPhoto = true);
-
     try {
       final bytes = await image.readAsBytes();
       final data = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-
-      final result = await ApiService.updateProfilePic(
-        phone: memberPhone,
-        base64: data,
-      );
-
-      final message = (result['message'] ?? '').toString();
-
-      if (result['status'] == 'success' ||
-          message == 'Updated' ||
-          message.contains('302')) {
-        final members = await ApiService.getAllMembers();
-
-        if (members is List) {
-          String clean(String v) => v
-              .replaceAll(RegExp(r'\D'), '')
-              .replaceFirst(RegExp(r'^880'), '')
-              .replaceFirst(RegExp(r'^0'), '');
-
-          final match = members.whereType<Map>().firstWhere(
-                (m) => clean('${m['Phone'] ?? ''}') == clean(memberPhone),
-                orElse: () => <String, dynamic>{},
-              );
-
-          final url = (match['ProfilePicUrl'] ?? '').toString();
-
-          if (url.isNotEmpty) {
-            widget.member['ProfilePicUrl'] =
-                '$url?t=${DateTime.now().millisecondsSinceEpoch}';
-          }
-        }
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('সদস্যের প্রোফাইল ছবি আপডেট হয়েছে'),
-            ),
-          );
-        }
-      } else {
-        throw Exception(
-          message.isEmpty ? 'সার্ভার ছবি গ্রহণ করেনি' : message,
-        );
+      if (data.length > 700000) throw Exception('ছবিটি বড়। ৫০০×৫০০ বা তার চেয়ে ছোট ছবি নির্বাচন করুন।');
+      final result = await ApiService.updateProfilePic(phone: memberPhone, base64: data);
+      if (result['status'] != 'success') throw Exception(result['message'] ?? 'সার্ভার ছবি গ্রহণ করেনি');
+      widget.member['profilePic'] = data;
+      widget.member['ProfilePicUrl'] = data;
+      final prefs = await SharedPreferences.getInstance();
+      final currentPhone = (prefs.getString('userPhone') ?? '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^880'), '').replaceFirst(RegExp(r'^0'), '');
+      if (currentPhone.isNotEmpty && currentPhone == _socialKey) {
+        await prefs.setString('userPic', data);
+      }
+      ApiService.clearCache();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('প্রোফাইল ছবি আপডেট হয়েছে')));
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ছবি আপলোড হয়নি: $e')),
-        );
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ছবি আপলোড হয়নি: $e')));
     } finally {
-      if (mounted) {
-        setState(() => _uploadingPhoto = false);
-      }
+      if (mounted) setState(() => _uploadingPhoto = false);
     }
   }
 
@@ -723,11 +644,12 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(18),
+                        padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
-                          color: kNavyCard,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: kNavyBorder),
+                          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF193B67), Color(0xFF102542), Color(0xFF0D1B31)]),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: kGoldAccent.withOpacity(.38)),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(.22), blurRadius: 22, offset: const Offset(0, 10))],
                         ),
                         child: Column(
                           children: [
@@ -736,12 +658,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                                 Stack(
                                   children: [
                                     CircleAvatar(
-                                      radius: 34,
+                                      radius: 43,
                                       backgroundColor: kNavyCardAlt,
-                                      backgroundImage: _photoUrl.isNotEmpty
-                                          ? NetworkImage(_photoUrl)
-                                          : null,
-                                      child: _photoUrl.isEmpty
+                                      backgroundImage: _photoProvider,
+                                      child: _photoProvider == null
                                           ? Text(
                                               name.isEmpty
                                                   ? '?'
@@ -864,8 +784,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                       Container(
                         padding: const EdgeInsets.all(15),
                         decoration: BoxDecoration(
-                          color: kNavyCard,
-                          borderRadius: BorderRadius.circular(16),
+                          gradient: const LinearGradient(colors: [Color(0xFF152F51), Color(0xFF10233E)]),
+                          borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: kNavyBorder),
                         ),
                         child: Column(
