@@ -652,6 +652,9 @@ class ApiService {
         'designation': designation,
       });
 
+  static Future<Map<String, dynamic>> deleteMember({required String phone}) =>
+      _postData('deleteMember', {'phone': phone});
+
   static Future<Map<String, dynamic>> updateProfilePic({
     required String phone,
     required String base64,
@@ -665,13 +668,21 @@ class ApiService {
     required String phone,
     required String whatsappLink,
     required String messengerLink,
+    String facebookLink = '',
+    String googleLink = '',
     String base64 = '',
+    String actorRole = '',
+    Map<String, dynamic>? profileFields,
   }) =>
       _postData('updateMemberProfile', {
         'phone': phone,
         'whatsappLink': whatsappLink,
         'messengerLink': messengerLink,
+        'facebookLink': facebookLink,
+        'googleLink': googleLink,
         'base64': base64,
+        'actorRole': actorRole,
+        if (profileFields != null) 'profileFields': profileFields,
       });
 
   // ---------------- Transactions ----------------
