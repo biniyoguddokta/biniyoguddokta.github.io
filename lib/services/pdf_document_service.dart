@@ -19,21 +19,86 @@ class SavedDocument {
 
 class PdfDocumentService {
   static const _archiveKey='somiti_saved_documents_v1';
-  static Future<pw.Font> _font() async => pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansBengali-Regular.ttf'));
+  
+  // Google Fonts থেকে রেগুলার ফন্ট লোড করার মেথড
+  static Future<pw.Font> _font() async {
+    return PdfGoogleFonts.notoSerifBengaliRegular();
+  }
+
+  // Google Fonts থেকে বোল্ড ফন্ট লোড করার মেথড
+  static Future<pw.Font> _boldFont() async {
+    return PdfGoogleFonts.notoSerifBengaliBold();
+  }
+
   static String _safe(String value)=>value.replaceAll(RegExp(r'[^\w\-]+'), '_').replaceAll(RegExp(r'_+'),'_');
 
   static Future<Uint8List> _buildPdfBytes({required String title, required List<List<String>> rows, String? note, List<int>? attachmentImageBytes, String? attachmentLabel, bool premiumStatement=false}) async {
-    final font=await _font();
-    final doc=pw.Document(theme:pw.ThemeData.withFont(base:font,bold:font));
-    doc.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.all(34),theme:pw.ThemeData.withFont(base:font,bold:font),footer:(context)=>pw.Container(alignment:pw.Alignment.centerRight,margin:const pw.EdgeInsets.only(top:10),child:pw.Text('পৃষ্ঠা ${context.pageNumber} / ${context.pagesCount}',style:pw.TextStyle(font:font,fontSize:8,color:PdfColors.grey700))),build:(context)=>[
-      if (premiumStatement) pw.Container(width: double.infinity, padding: const pw.EdgeInsets.symmetric(vertical: 16, horizontal: 12), decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFF102A4C), border: pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFD0A522), width: 3))), child: pw.Column(children: [pw.Text('বিনিয়োগ উদ্যোক্তা',style:pw.TextStyle(font:font,fontSize:20,fontWeight:pw.FontWeight.bold,color:PdfColors.white)), pw.SizedBox(height:5), pw.Text(title,style:pw.TextStyle(font:font,fontSize:15,fontWeight:pw.FontWeight.bold,color:PdfColor.fromInt(0xFFFFD76A)))])) else pw.Column(children: [pw.Center(child:pw.Text('বিনিয়োগ উদ্যোক্তা',style:pw.TextStyle(font:font,fontSize:20,fontWeight:pw.FontWeight.bold))), pw.SizedBox(height:6),pw.Center(child:pw.Text(title,style:pw.TextStyle(font:font,fontSize:16,fontWeight:pw.FontWeight.bold)))]),
-      pw.SizedBox(height:18),
-      pw.Table(border:pw.TableBorder.all(color:premiumStatement?PdfColor.fromInt(0xFFD0A522):PdfColors.grey400,width:.5),columnWidths:{0:const pw.FlexColumnWidth(1),1:const pw.FlexColumnWidth(2)},children:rows.map((r)=>pw.TableRow(children:[pw.Padding(padding:const pw.EdgeInsets.all(8),child:pw.Text(r[0],style:pw.TextStyle(font:font,fontWeight:pw.FontWeight.bold))),pw.Padding(padding:const pw.EdgeInsets.all(8),child:pw.Text(r[1],style:pw.TextStyle(font:font)))] )).toList()),
-      if(note!=null&&note.trim().isNotEmpty) ...[pw.SizedBox(height:16),pw.Text('বিবরণ / শর্তাবলি',style:pw.TextStyle(font:font,fontWeight:pw.FontWeight.bold)),pw.SizedBox(height:5),pw.Text(note,style:pw.TextStyle(font:font))],
-      if(attachmentImageBytes!=null&&attachmentImageBytes.isNotEmpty) ...[pw.SizedBox(height:18),pw.Text(attachmentLabel??'সংযুক্ত ছবি',style:pw.TextStyle(font:font,fontWeight:pw.FontWeight.bold)),pw.SizedBox(height:8),pw.Center(child:pw.Image(pw.MemoryImage(Uint8List.fromList(attachmentImageBytes)),width:280,height:220,fit:pw.BoxFit.contain))],
-      pw.SizedBox(height:34),pw.Text('তৈরির সময়: ${DateTime.now().toLocal()}',style:pw.TextStyle(font:font,fontSize:9,color:PdfColors.grey700)),pw.SizedBox(height:34),pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[pw.Text('প্রস্তুতকারীর স্বাক্ষর: __________________',style:pw.TextStyle(font:font,fontSize:10)),pw.Text('গ্রহণকারীর স্বাক্ষর: __________________',style:pw.TextStyle(font:font,fontSize:10))]),
-      pw.SizedBox(height:18),pw.Text('নোট: এটি অ্যাপ থেকে তৈরি নথি। অনুমোদন, স্বাক্ষর যাচাই বা সার্ভার রেকর্ডের প্রমাণ নয়।',style:pw.TextStyle(font:font,fontSize:8,color:PdfColors.grey700)),
-    ]));
+    // ফন্ট লোড করা হচ্ছে
+    final font = await _font();
+    final boldFont = await _boldFont();
+    
+    // ডকুমেন্ট তৈরি করা হচ্ছে
+    final doc=pw.Document(theme:pw.ThemeData.withFont(base:font,bold:boldFont));
+    
+    doc.addPage(pw.MultiPage(
+      pageFormat:PdfPageFormat.a4,
+      margin:const pw.EdgeInsets.all(34),
+      theme:pw.ThemeData.withFont(base:font,bold:boldFont), // MultiPage-এও একই boldFont ব্যবহার করা হলো
+      footer:(context)=>pw.Container(
+        alignment:pw.Alignment.centerRight,
+        margin:const pw.EdgeInsets.only(top:10),
+        child:pw.Text('পৃষ্ঠা ${context.pageNumber} / ${context.pagesCount}',style:pw.TextStyle(font:font,fontSize:8,color:PdfColors.grey700))
+      ),
+      build:(context)=>[
+        if (premiumStatement) 
+          pw.Container(
+            width: double.infinity, 
+            padding: const pw.EdgeInsets.symmetric(vertical: 16, horizontal: 12), 
+            decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFF102A4C), border: pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFD0A522), width: 3))), 
+            child: pw.Column(children: [
+              pw.Text('বিনিয়োগ উদ্যোক্তা',style:pw.TextStyle(font:font,fontSize:20,fontWeight:pw.FontWeight.bold,color:PdfColors.white)), 
+              pw.SizedBox(height:5), 
+              pw.Text(title,style:pw.TextStyle(font:boldFont,fontSize:15,fontWeight:pw.FontWeight.bold,color:PdfColor.fromInt(0xFFFFD76A)))
+            ])
+          ) 
+        else 
+          pw.Column(children: [
+            pw.Center(child:pw.Text('বিনিয়োগ উদ্যোক্তা',style:pw.TextStyle(font:boldFont,fontSize:20,fontWeight:pw.FontWeight.bold))), 
+            pw.SizedBox(height:6),
+            pw.Center(child:pw.Text(title,style:pw.TextStyle(font:boldFont,fontSize:16,fontWeight:pw.FontWeight.bold)))
+          ]),
+        pw.SizedBox(height:18),
+        pw.Table(
+          border:pw.TableBorder.all(color:premiumStatement?PdfColor.fromInt(0xFFD0A522):PdfColors.grey400,width:.5),
+          columnWidths:{0:const pw.FlexColumnWidth(1),1:const pw.FlexColumnWidth(2)},
+          children:rows.map((r)=>pw.TableRow(children:[
+            pw.Padding(padding:const pw.EdgeInsets.all(8),child:pw.Text(r[0],style:pw.TextStyle(font:boldFont,fontWeight:pw.FontWeight.bold))),
+            pw.Padding(padding:const pw.EdgeInsets.all(8),child:pw.Text(r[1],style:pw.TextStyle(font:font)))
+          ])).toList()
+        ),
+        if(note!=null&&note.trim().isNotEmpty) ...[
+          pw.SizedBox(height:16),
+          pw.Text('বিবরণ / শর্তাবলি',style:pw.TextStyle(font:boldFont,fontWeight:pw.FontWeight.bold)),
+          pw.SizedBox(height:5),
+          pw.Text(note,style:pw.TextStyle(font:font))
+        ],
+        if(attachmentImageBytes!=null&&attachmentImageBytes.isNotEmpty) ...[
+          pw.SizedBox(height:18),
+          pw.Text(attachmentLabel??'সংযুক্ত ছবি',style:pw.TextStyle(font:boldFont,fontWeight:pw.FontWeight.bold)),
+          pw.SizedBox(height:8),
+          pw.Center(child:pw.Image(pw.MemoryImage(Uint8List.fromList(attachmentImageBytes)),width:280,height:220,fit:pw.BoxFit.contain))
+        ],
+        pw.SizedBox(height:34),
+        pw.Text('তৈরির সময়: ${DateTime.now().toLocal()}',style:pw.TextStyle(font:font,fontSize:9,color:PdfColors.grey700)),
+        pw.SizedBox(height:34),
+        pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
+          pw.Text('প্রস্তুতকারীর স্বাক্ষর: __________________',style:pw.TextStyle(font:font,fontSize:10)),
+          pw.Text('গ্রহণকারীর স্বাক্ষর: __________________',style:pw.TextStyle(font:font,fontSize:10))
+        ]),
+        pw.SizedBox(height:18),
+        pw.Text('নোট: এটি অ্যাপ থেকে তৈরি নথি। অনুমোদন, স্বাক্ষর যাচাই বা সার্ভার রেকর্ডের প্রমাণ নয়।',style:pw.TextStyle(font:font,fontSize:8,color:PdfColors.grey700)),
+      ]
+    ));
     return doc.save();
   }
 
@@ -84,9 +149,37 @@ class PdfDocumentService {
       for(final image in decodedImages){image.dispose();}
     }
   }
-  static Future<List<SavedDocument>> list() async {final p=await SharedPreferences.getInstance();return (p.getStringList(_archiveKey)??[]).map((s){try{return SavedDocument.fromJson(jsonDecode(s));}catch(_){return null;}}).whereType<SavedDocument>().where((d)=>File(d.path).existsSync()).toList();}
-  static Future<void> delete(SavedDocument d) async {final f=File(d.path);if(await f.exists())await f.delete();final p=await SharedPreferences.getInstance();final all=p.getStringList(_archiveKey)??[];all.removeWhere((s){try{return SavedDocument.fromJson(jsonDecode(s)).id==d.id;}catch(_){return false;}});await p.setStringList(_archiveKey,all);}
-  static Future<void> share(SavedDocument d) async {final f=File(d.path);if(await f.exists())await Share.shareXFiles([XFile(f.path)],text:d.title);}
-  static Future<void> printDocument(SavedDocument d) async {final f=File(d.path);if(await f.exists())await Printing.layoutPdf(onLayout:(_)=>f.readAsBytes());}
-  static Future<void> preview(SavedDocument d) async {final f=File(d.path);if(await f.exists())await Printing.layoutPdf(onLayout:(_)=>f.readAsBytes());}
+  
+  static Future<List<SavedDocument>> list() async {
+    final p=await SharedPreferences.getInstance();
+    return (p.getStringList(_archiveKey)??[]).map((s){
+      try{return SavedDocument.fromJson(jsonDecode(s));}catch(_){return null;}
+    }).whereType<SavedDocument>().where((d)=>File(d.path).existsSync()).toList();
+  }
+  
+  static Future<void> delete(SavedDocument d) async {
+    final f=File(d.path);
+    if(await f.exists())await f.delete();
+    final p=await SharedPreferences.getInstance();
+    final all=p.getStringList(_archiveKey)??[];
+    all.removeWhere((s){
+      try{return SavedDocument.fromJson(jsonDecode(s)).id==d.id;}catch(_){return false;}
+    });
+    await p.setStringList(_archiveKey,all);
+  }
+  
+  static Future<void> share(SavedDocument d) async {
+    final f=File(d.path);
+    if(await f.exists())await Share.shareXFiles([XFile(f.path)],text:d.title);
+  }
+  
+  static Future<void> printDocument(SavedDocument d) async {
+    final f=File(d.path);
+    if(await f.exists())await Printing.layoutPdf(onLayout:(_)=>f.readAsBytes());
+  }
+  
+  static Future<void> preview(SavedDocument d) async {
+    final f=File(d.path);
+    if(await f.exists())await Printing.layoutPdf(onLayout:(_)=>f.readAsBytes());
+  }
 }
