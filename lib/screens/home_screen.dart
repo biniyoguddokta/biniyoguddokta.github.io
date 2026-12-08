@@ -278,7 +278,7 @@ class HomeContentState extends State<HomeContent> {
     _balanceTimer?.cancel();
 
     _balanceTimer = Timer(
-      const Duration(seconds: 3),
+      const Duration(seconds: 10),
       () {
         if (mounted) {
           setState(() => _isBalanceVisible = false);
