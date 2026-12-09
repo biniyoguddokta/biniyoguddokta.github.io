@@ -17,6 +17,22 @@ import 'app_settings_screen.dart';
 import 'advanced_features_screen.dart';
 import 'migration_preview_screen.dart';
 
+class AppColors {
+  static const Color darkGreen = Color(0xFF075B38);
+  static const Color green = Color(0xFF0B8F50);
+  static const Color greenLight = Color(0xFFD9FFE9);
+
+  static const Color gold = Color(0xFFFFD36A);
+  static const Color goldMid = Color(0xFFE5B93F);
+  static const Color goldDark = Color(0xFFC99720);
+
+  static const Color text = Color(0xFF26352D);
+  static const Color muted = Color(0xFF7A8F84);
+  static const Color divider = Color(0xFFE5EBE7);
+
+  static const Color logout = Color(0xFFD84343);
+}
+
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
 
@@ -25,9 +41,18 @@ class MoreScreen extends StatefulWidget {
 }
 
 class _MoreScreenState extends State<MoreScreen> {
-  String name = "", role = "", phone = "", profilePicUrl = "";
-  String memberNo = "", joinDate = "", address = "";
-  String facebookUrl = "", whatsappUrl = "", googleUrl = "";
+  String name = "";
+  String role = "";
+  String phone = "";
+  String profilePicUrl = "";
+
+  String memberNo = "";
+  String joinDate = "";
+  String address = "";
+
+  String facebookUrl = "";
+  String whatsappUrl = "";
+  String googleUrl = "";
 
   bool isLoadingStats = true;
   bool isUploading = false;
@@ -80,36 +105,93 @@ class _MoreScreenState extends State<MoreScreen> {
     _fetchStats();
   }
 
+  String _cleanPhone(String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    return digits.startsWith('0') ? digits.substring(1) : digits;
+  }
 
   Future<void> _loadProfileDetails() async {
     try {
       final members = await ApiService.getAllMembers();
+
       if (members is! List) return;
-      String clean(String value) {
-        final digits = value.replaceAll(RegExp(r'\D'), '');
-        return digits.startsWith('0') ? digits.substring(1) : digits;
-      }
-      final current = members.cast<dynamic>().firstWhere((m) {
-        if (m is! Map) return false;
-        return clean((m['Phone'] ?? m['phone'] ?? '').toString()) == clean(phone);
-      }, orElse: () => null);
+
+      final current = members.cast<dynamic>().firstWhere(
+        (m) {
+          if (m is! Map) return false;
+
+          return _cleanPhone(
+                (m['Phone'] ?? m['phone'] ?? '').toString(),
+              ) ==
+              _cleanPhone(phone);
+        },
+        orElse: () => null,
+      );
+
       if (current is! Map || !mounted) return;
+
       String pick(List<String> keys) {
         for (final key in keys) {
           final value = current[key];
-          if (value != null && value.toString().trim().isNotEmpty) return value.toString().trim();
+
+          if (value != null && value.toString().trim().isNotEmpty) {
+            return value.toString().trim();
+          }
         }
+
         return '';
       }
+
       setState(() {
-        memberNo = pick(['MemberID', 'MemberId', 'memberId', 'MemberNo', 'memberNo', 'ID']);
-        joinDate = pick(['JoinDate', 'joinDate', 'JoiningDate', 'joiningDate', 'Date']);
-        address = pick(['Address', 'address', 'PresentAddress', 'presentAddress']);
-        facebookUrl = pick(['Facebook', 'facebook', 'FacebookUrl', 'facebookUrl']);
-        whatsappUrl = pick(['WhatsApp', 'Whatsapp', 'whatsapp', 'WhatsAppUrl', 'whatsappUrl']);
-        googleUrl = pick(['Google', 'google', 'GoogleUrl', 'googleUrl']);
+        memberNo = pick([
+          'MemberID',
+          'MemberId',
+          'memberId',
+          'MemberNo',
+          'memberNo',
+          'ID',
+        ]);
+
+        joinDate = pick([
+          'JoinDate',
+          'joinDate',
+          'JoiningDate',
+          'joiningDate',
+          'Date',
+        ]);
+
+        address = pick([
+          'Address',
+          'address',
+          'PresentAddress',
+          'presentAddress',
+        ]);
+
+        facebookUrl = pick([
+          'Facebook',
+          'facebook',
+          'FacebookUrl',
+          'facebookUrl',
+        ]);
+
+        whatsappUrl = pick([
+          'WhatsApp',
+          'Whatsapp',
+          'whatsapp',
+          'WhatsAppUrl',
+          'whatsappUrl',
+        ]);
+
+        googleUrl = pick([
+          'Google',
+          'google',
+          'GoogleUrl',
+          'googleUrl',
+        ]);
       });
-    } catch (e) { debugPrint('Profile details load failed: $e'); }
+    } catch (e) {
+      debugPrint('Profile details load failed: $e');
+    }
   }
 
   Future<void> _openSocial(String value, String kind) async {
@@ -117,52 +199,200 @@ class _MoreScreenState extends State<MoreScreen> {
       _showMessage('$kind লিংক যুক্ত করা হয়নি।');
       return;
     }
-    final raw = kind == 'WhatsApp' && !value.startsWith('http') ? 'https://wa.me/${value.replaceAll(RegExp(r'\D'), '')}' : value;
-    final uri = Uri.tryParse(raw.startsWith('http') ? raw : 'https://$raw');
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+
+    final raw = kind == 'WhatsApp' && !value.startsWith('http')
+        ? 'https://wa.me/${value.replaceAll(RegExp(r'\D'), '')}'
+        : value;
+
+    final uri = Uri.tryParse(
+      raw.startsWith('http') ? raw : 'https://$raw',
+    );
+
+    if (uri == null ||
+        !await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        )) {
       _showMessage('$kind লিংক খোলা যায়নি।', isError: true);
     }
   }
 
-  Future<void> _downloadStatement({required bool organization}) async {
-    final all = organization ? await ApiService.getTransactions() : myTransactions;
-    final rows = all is List ? all.whereType<Map>().toList() : <Map>[];
+  Future<void> _downloadStatement({
+    required bool organization,
+  }) async {
+    final all = organization
+        ? await ApiService.getTransactions()
+        : myTransactions;
+
+    final rows = all is List
+        ? all.whereType<Map>().toList()
+        : <Map>[];
+
     if (!mounted) return;
+
     String period = 'সকল মাস';
+
     final monthOptions = <String>{'সকল মাস'};
+
     for (final tx in rows) {
-      final date = (tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString();
+      final date = (
+        tx['Date'] ??
+        tx['date'] ??
+        tx['Timestamp'] ??
+        tx['timestamp'] ??
+        ''
+      ).toString();
+
       final parsed = DateTime.tryParse(date);
-      if (parsed != null) monthOptions.add('${parsed.year}-${parsed.month.toString().padLeft(2, '0')}');
+
+      if (parsed != null) {
+        monthOptions.add(
+          '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}',
+        );
+      }
     }
-    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
-      title: Text(organization ? 'সম্পূর্ণ সংগঠনের হিসাব' : 'আমার হিসাব'),
-      content: DropdownButtonFormField<String>(value: period, decoration: const InputDecoration(labelText: 'সময় নির্বাচন'), items: monthOptions.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(), onChanged: (v) { if (v != null) setDialogState(() => period = v); }),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('বাতিল')), ElevatedButton(onPressed: () async {
-        Navigator.pop(dialogContext);
-        final selected = period == 'সকল মাস' ? rows : rows.where((tx) {
-          final d = DateTime.tryParse((tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString());
-          return d != null && '${d.year}-${d.month.toString().padLeft(2, '0')}' == period;
-        }).toList();
-        final table = <List<String>>[['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ']];
-        for (final tx in selected) {
-          table.add(['${(tx['Date'] ?? tx['date'] ?? '').toString()}\n${(tx['MemberName'] ?? tx['memberName'] ?? '').toString()}', '${(tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? '').toString()}\n৳ ${tx['Amount'] ?? tx['amount'] ?? 0}']);
-        }
-        final title = '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
-        try {
-          final doc = await PdfDocumentService.create(type: 'statement', title: title, rows: table);
-          await PdfDocumentService.share(doc);
-          if (mounted) _showMessage('PDF স্টেটমেন্ট তৈরি হয়েছে।');
-        } catch (e) { if (mounted) _showMessage('স্টেটমেন্ট তৈরি করা যায়নি: $e', isError: true); }
-      }, child: const Text('PDF তৈরি ও শেয়ার')), ElevatedButton(onPressed: () async {
-        Navigator.pop(dialogContext);
-        final selected = period == 'সকল মাস' ? rows : rows.where((tx) {
-          final d = DateTime.tryParse((tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '').toString());
-          return d != null && '${d.year}-${d.month.toString().padLeft(2, '0')}' == period;
-        }).toList();
-        await _shareStatementPng(selected, '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period');
-      }, child: const Text('PNG তৈরি ও শেয়ার'))],
-    )));
+
+    final sortedMonths = monthOptions.toList()
+      ..sort((a, b) {
+        if (a == 'সকল মাস') return -1;
+        if (b == 'সকল মাস') return 1;
+        return b.compareTo(a);
+      });
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: Text(
+                organization
+                    ? 'সম্পূর্ণ সংগঠনের হিসাব'
+                    : 'আমার হিসাব',
+              ),
+              content: DropdownButtonFormField<String>(
+                value: period,
+                isExpanded: true,
+                dropdownColor: Theme.of(context).colorScheme.surface,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'সময় নির্বাচন',
+                ),
+                items: sortedMonths.map((m) {
+                  return DropdownMenuItem(
+                    value: m,
+                    child: Text(m),
+                  );
+                }).toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setDialogState(() => period = v);
+                  }
+                },
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('বাতিল'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(dialogContext);
+
+                    final selected = _filterStatementRows(
+                      rows,
+                      period,
+                    );
+
+                    final table = <List<String>>[
+                      ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
+                    ];
+
+                    for (final tx in selected) {
+                      table.add([
+                        '${tx['Date'] ?? tx['date'] ?? ''}\n'
+                            '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
+                        '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
+                            '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
+                      ]);
+                    }
+
+                    final title =
+                        '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
+
+                    try {
+                      final doc = await PdfDocumentService.create(
+                        type: 'statement',
+                        title: title,
+                        rows: table,
+                      );
+
+                      await PdfDocumentService.share(doc);
+
+                      if (mounted) {
+                        _showMessage('PDF স্টেটমেন্ট তৈরি হয়েছে।');
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        _showMessage(
+                          'স্টেটমেন্ট তৈরি করা যায়নি: $e',
+                          isError: true,
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('PDF তৈরি ও শেয়ার'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(dialogContext);
+
+                    final selected = _filterStatementRows(
+                      rows,
+                      period,
+                    );
+
+                    await _shareStatementPng(
+                      selected,
+                      '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period',
+                    );
+                  },
+                  child: const Text('PNG তৈরি ও শেয়ার'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<Map> _filterStatementRows(
+    List<Map> rows,
+    String period,
+  ) {
+    if (period == 'সকল মাস') return rows;
+
+    return rows.where((tx) {
+      final date = DateTime.tryParse(
+        (
+          tx['Date'] ??
+          tx['date'] ??
+          tx['Timestamp'] ??
+          tx['timestamp'] ??
+          ''
+        ).toString(),
+      );
+
+      if (date == null) return false;
+
+      final key =
+          '${date.year}-${date.month.toString().padLeft(2, '0')}';
+
+      return key == period;
+    }).toList();
   }
 
   double _amountOf(dynamic value) {
@@ -172,7 +402,11 @@ class _MoreScreenState extends State<MoreScreen> {
         0.0;
   }
 
-  String _valueOf(dynamic item, String key, [String alternate = '']) {
+  String _valueOf(
+    dynamic item,
+    String key, [
+    String alternate = '',
+  ]) {
     if (item is! Map) return '';
 
     return (item[key] ?? item[alternate] ?? '').toString().trim();
@@ -212,6 +446,7 @@ class _MoreScreenState extends State<MoreScreen> {
 
       bool isActiveInvestment(dynamic item) {
         final status = _valueOf(item, 'Status', 'status');
+
         return status == 'সক্রিয়' || status == 'চলমান';
       }
 
@@ -323,8 +558,10 @@ class _MoreScreenState extends State<MoreScreen> {
         totalDeposit = tempDeposit;
         myIncome = tempIncome;
         totalInvestment = tempInvestment;
+
         activeProjects =
             tempActiveProjects + activeInstallments;
+
         myInvestments = myInv;
         myProfitShare = equalMemberProfit;
         isLoadingStats = false;
@@ -385,13 +622,6 @@ class _MoreScreenState extends State<MoreScreen> {
         final members = await ApiService.getAllMembers();
 
         if (members is List) {
-          String cleanPhone(String value) {
-            final digits = value.replaceAll(RegExp(r'\D'), '');
-            return digits.startsWith('0')
-                ? digits.substring(1)
-                : digits;
-          }
-
           final myData = members.cast<dynamic>().firstWhere(
             (m) {
               if (m is! Map) return false;
@@ -399,7 +629,7 @@ class _MoreScreenState extends State<MoreScreen> {
               final memberPhone =
                   (m['Phone'] ?? m['phone'] ?? '').toString();
 
-              return cleanPhone(memberPhone) == cleanPhone(phone);
+              return _cleanPhone(memberPhone) == _cleanPhone(phone);
             },
             orElse: () => null,
           );
@@ -447,8 +677,12 @@ class _MoreScreenState extends State<MoreScreen> {
     }
   }
 
-  Future<void> _shareStatementPng(List<Map> rows, String title) async {
+  Future<void> _shareStatementPng(
+    List<Map> rows,
+    String title,
+  ) async {
     final boundaryKey = GlobalKey();
+
     try {
       await showDialog<void>(
         context: context,
@@ -467,32 +701,69 @@ class _MoreScreenState extends State<MoreScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text('বিনিয়োগ উদ্যোক্তা', textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.darkGreen)),
-                        const SizedBox(height: 6),
-                        Text(title, textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                        const Divider(height: 24),
-                        ...rows.map((tx) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: Text(
-                                '${tx['Date'] ?? tx['date'] ?? ''}\n${tx['MemberName'] ?? tx['memberName'] ?? ''}',
-                                style: const TextStyle(fontSize: 12, color: AppColors.text))),
-                              const SizedBox(width: 12),
-                              Expanded(child: Text(
-                                '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
-                                textAlign: TextAlign.end,
-                                style: const TextStyle(fontSize: 12, color: AppColors.text))),
-                            ],
+                        const Text(
+                          'বিনিয়োগ উদ্যোক্তা',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.darkGreen,
                           ),
-                        )),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Divider(height: 24),
+                        ...rows.map(
+                          (tx) => Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${tx['Date'] ?? tx['date'] ?? ''}\n'
+                                    '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
+                                    '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
+                                    textAlign: TextAlign.end,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                         const Divider(height: 1),
                         const SizedBox(height: 12),
-                        Text('তৈরির তারিখ: ${DateTime.now()}',
-                          style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                        Text(
+                          'তৈরির তারিখ: ${DateTime.now()}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.grey,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -501,21 +772,58 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('বন্ধ')),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('বন্ধ'),
+            ),
             ElevatedButton(
               onPressed: () async {
                 try {
                   await WidgetsBinding.instance.endOfFrame;
-                  final render = boundaryKey.currentContext?.findRenderObject();
-                  if (render is! RenderRepaintBoundary) throw Exception('PNG preview unavailable');
-                  final image = await render.toImage(pixelRatio: 2.5);
-                  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-                  if (data == null) throw Exception('PNG encode failed');
+
+                  final render =
+                      boundaryKey.currentContext?.findRenderObject();
+
+                  if (render is! RenderRepaintBoundary) {
+                    throw Exception('PNG preview unavailable');
+                  }
+
+                  final image = await render.toImage(
+                    pixelRatio: 2.5,
+                  );
+
+                  final data = await image.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  );
+
+                  if (data == null) {
+                    throw Exception('PNG encode failed');
+                  }
+
                   final bytes = data.buffer.asUint8List();
-                  if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  await Share.shareXFiles([XFile.fromData(bytes, mimeType: 'image/png', name: 'statement_${DateTime.now().millisecondsSinceEpoch}.png')], text: title);
+
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+
+                  await Share.shareXFiles(
+                    [
+                      XFile.fromData(
+                        bytes,
+                        mimeType: 'image/png',
+                        name:
+                            'statement_${DateTime.now().millisecondsSinceEpoch}.png',
+                      ),
+                    ],
+                    text: title,
+                  );
                 } catch (e) {
-                  if (mounted) _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
+                  if (mounted) {
+                    _showMessage(
+                      'PNG তৈরি করা যায়নি: $e',
+                      isError: true,
+                    );
+                  }
                 }
               },
               child: const Text('PNG শেয়ার'),
@@ -524,7 +832,12 @@ class _MoreScreenState extends State<MoreScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
+      if (mounted) {
+        _showMessage(
+          'PNG তৈরি করা যায়নি: $e',
+          isError: true,
+        );
+      }
     }
   }
 
@@ -615,8 +928,6 @@ class _MoreScreenState extends State<MoreScreen> {
             setDialogState(() => isSaving = true);
 
             try {
-              // পুরোনো PIN Worker-এ পাঠানো হবে।
-              // Firestore-এর PIN field থেকে যাচাই করা হবে না।
               final res = await ApiService.updatePin(
                 phone: phone,
                 oldPin: oldPin,
@@ -627,7 +938,6 @@ class _MoreScreenState extends State<MoreScreen> {
 
               if (res['status'] == 'success') {
                 Navigator.pop(dialogContext);
-
                 _showMessage("PIN সফলভাবে আপডেট হয়েছে!");
               } else {
                 setDialogState(() => isSaving = false);
@@ -883,41 +1193,56 @@ class _MoreScreenState extends State<MoreScreen> {
               color: Colors.black87,
               child: profilePicUrl.startsWith('data:image/')
                   ? Image.memory(
-                      base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)),
+                      base64Decode(
+                        profilePicUrl.substring(
+                          profilePicUrl.indexOf(',') + 1,
+                        ),
+                      ),
                       fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => const Center(child: Icon(Icons.broken_image, color: Colors.white, size: 48)),
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Center(
+                        child: Icon(
+                          Icons.broken_image,
+                          color: Colors.white,
+                          size: 48,
+                        ),
+                      ),
                     )
                   : Image.network(
-                profilePicUrl,
-                fit: BoxFit.contain,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
+                      profilePicUrl,
+                      fit: BoxFit.contain,
+                      loadingBuilder: (
+                        context,
+                        child,
+                        loadingProgress,
+                      ) {
+                        if (loadingProgress == null) return child;
 
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.broken_image,
+                              color: Colors.white,
+                              size: 60,
+                            ),
+                            SizedBox(height: 10),
+                            Text(
+                              "ছবিটি লোড করা যাচ্ছে না",
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) =>
-                    const Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.broken_image,
-                        color: Colors.white,
-                        size: 60,
-                      ),
-                      SizedBox(height: 10),
-                      Text(
-                        "ছবিটি লোড করা যাচ্ছে না",
-                        style: TextStyle(color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ),
           ),
         ),
@@ -927,64 +1252,828 @@ class _MoreScreenState extends State<MoreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark;
+
     final displayTotalProfit = myProfitShare;
-    final bg = isDark ? const Color(0xFF101B17) : const Color(0xFFF3F6F4);
+
+    final bg = isDark
+        ? const Color(0xFF101B17)
+        : const Color(0xFFF3F6F4);
+
     return Scaffold(
       backgroundColor: bg,
-      body: SafeArea(bottom: false, child: SingleChildScrollView(
-        child: Column(children: [
-          _buildGreenHeader(),
-          Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 28), child: Column(children: [
-            _buildNameAndRole(),
-            const SizedBox(height: 16),
-            _buildProfileInfo(isDark),
-            const SizedBox(height: 16),
-            if (isLoadingStats) const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()) else ...[
-              Row(children: [
-                Expanded(child: _greenSummary('মোট লাভ', '৳ ${displayTotalProfit.toStringAsFixed(0)}', Icons.trending_up, () => _showHistoryDialog('আমার লাভের হিস্ট্রি', myTransactions.where((tx) => tx is Map && (tx['Type'] ?? tx['type']) == 'আয়').toList(), false))),
-                const SizedBox(width: 9),
-                Expanded(child: _greenSummary('আমার বিনিয়োগ', _showInvestment ? '৳ ${totalInvestment.toStringAsFixed(0)}' : '৳ ******', Icons.account_balance_wallet, () => _showHistoryDialog('আমার বিনিয়োগ', myInvestments, true))),
-                const SizedBox(width: 9),
-                Expanded(child: _goldSummary('সক্রিয় প্রকল্প', '$activeProjects টি', Icons.layers, () => _showHistoryDialog('আমার জমার হিস্ট্রি', myTransactions, false))),
-              ]),
-              const SizedBox(height: 12),
-              _whiteCard(isDark, child: Row(children: [const Expanded(child: Text('মোট জমা', style: TextStyle(fontWeight: FontWeight.w600))), Text(_showInvestment ? '৳ ${totalDeposit.toStringAsFixed(0)}' : '৳ ******', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.darkGreen)), IconButton(onPressed: () => setState(() => _showInvestment = !_showInvestment), icon: Icon(_showInvestment ? Icons.visibility : Icons.visibility_off, color: AppColors.green))])),
+      body: SafeArea(
+        bottom: false,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              _buildGreenHeader(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
+                child: Column(
+                  children: [
+                    _buildNameAndRole(),
+                    const SizedBox(height: 16),
+                    _buildProfileInfo(isDark),
+                    const SizedBox(height: 16),
+                    if (isLoadingStats)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: CircularProgressIndicator(),
+                      )
+                    else ...[
+                      Row(
+                        children: [
+                          _greenSummary(
+                            'মোট লাভ',
+                            '৳ ${displayTotalProfit.toStringAsFixed(0)}',
+                            Icons.trending_up,
+                            () => _showHistoryDialog(
+                              'আমার লাভের হিস্ট্রি',
+                              myTransactions.where((tx) {
+                                return tx is Map &&
+                                    (tx['Type'] ?? tx['type']) == 'আয়';
+                              }).toList(),
+                              false,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          _greenSummary(
+                            'আমার বিনিয়োগ',
+                            _showInvestment
+                                ? '৳ ${totalInvestment.toStringAsFixed(0)}'
+                                : '৳ ******',
+                            Icons.account_balance_wallet,
+                            () => _showHistoryDialog(
+                              'আমার বিনিয়োগ',
+                              myInvestments,
+                              true,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          _goldSummary(
+                            'সক্রিয় প্রকল্প',
+                            '$activeProjects টি',
+                            Icons.layers,
+                            () => _showHistoryDialog(
+                              'আমার জমার হিস্ট্রি',
+                              myTransactions,
+                              false,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _whiteCard(
+                        isDark,
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'মোট জমা',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _showInvestment
+                                  ? '৳ ${totalDeposit.toStringAsFixed(0)}'
+                                  : '৳ ******',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.darkGreen,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () {
+                                setState(() {
+                                  _showInvestment = !_showInvestment;
+                                });
+                              },
+                              icon: Icon(
+                                _showInvestment
+                                    ? Icons.visibility
+                                    : Icons.visibility_off,
+                                color: AppColors.green,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    _whiteCard(
+                      isDark,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'স্টেটমেন্ট ডাউনলোড',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.darkGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _statementTile(
+                                  'আমার হিসাব',
+                                  'শুধু নিজের প্রোফাইল',
+                                  [
+                                    AppColors.darkGreen,
+                                    AppColors.green,
+                                  ],
+                                  Colors.white,
+                                  () => _downloadStatement(
+                                    organization: false,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _statementTile(
+                                  'সম্পূর্ণ সংগঠনের হিসাব',
+                                  'সকল সদস্যের',
+                                  [
+                                    AppColors.goldMid,
+                                    AppColors.goldDark,
+                                  ],
+                                  const Color(0xFF2B1F00),
+                                  () => _downloadStatement(
+                                    organization: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _whiteCard(
+                      isDark,
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          if (_isAdmin)
+                            _menuRow(
+                              Icons.cloud_sync_outlined,
+                              'Firebase Migration Preview',
+                              () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const MigrationPreviewScreen(),
+                                ),
+                              ),
+                            ),
+                          _menuRow(
+                            Icons.auto_awesome,
+                            'উন্নত ফিচারসমূহ',
+                            () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const AdvancedFeaturesScreen(),
+                              ),
+                            ),
+                          ),
+                          _menuRow(
+                            Icons.notifications_none_rounded,
+                            'নোটিফিকেশন সেটিংস',
+                            () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const AppSettingsScreen(),
+                              ),
+                            ),
+                          ),
+                          _menuRow(
+                            Icons.security,
+                            'সুরক্ষা ও গোপনীয়তা (PIN)',
+                            _showPinChangeDialog,
+                          ),
+                          ValueListenableBuilder<ThemeMode>(
+                            valueListenable: themeNotifier,
+                            builder: (_, mode, __) {
+                              return SwitchListTile(
+                                secondary: const Icon(
+                                  Icons.dark_mode,
+                                  color: AppColors.green,
+                                ),
+                                title: const Text('ডার্ক মোড'),
+                                value: mode == ThemeMode.dark,
+                                activeColor: AppColors.green,
+                                onChanged: (v) async {
+                                  themeNotifier.value = v
+                                      ? ThemeMode.dark
+                                      : ThemeMode.light;
+
+                                  final prefs =
+                                      await SharedPreferences.getInstance();
+
+                                  await prefs.setBool(
+                                    'isDarkMode',
+                                    v,
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                          _menuRow(
+                            Icons.info_outline,
+                            'অ্যাপ সম্পর্কে',
+                            () => showAboutDialog(
+                              context: context,
+                              applicationName: 'বিনিয়োগ উদ্যোক্তা',
+                              applicationVersion: '1.0.0',
+                              children: const [
+                                Text('সমিতির সব হিসাব এক অ্যাপে।'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: ElevatedButton.icon(
+                        onPressed: _logout,
+                        icon: const Icon(Icons.logout),
+                        label: const Text(
+                          'লগআউট',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.logout,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
-            const SizedBox(height: 16),
-            _whiteCard(isDark, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('স্টেটমেন্ট ডাউনলোড', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.darkGreen)), const SizedBox(height: 12), Row(children: [Expanded(child: _statementTile('আমার হিসাব', 'শুধু নিজের প্রোফাইল', [AppColors.darkGreen, AppColors.green], Colors.white, () => _downloadStatement(organization: false))), const SizedBox(width: 10), Expanded(child: _statementTile('সম্পূর্ণ সংগঠনের হিসাব', 'সকল সদস্যের', [AppColors.goldMid, AppColors.goldDark], const Color(0xFF2B1F00), () => _downloadStatement(organization: true)))])])),
-            const SizedBox(height: 16),
-            _whiteCard(isDark, padding: EdgeInsets.zero, child: Column(children: [
-              if (_isAdmin) _menuRow(Icons.cloud_sync_outlined, 'Firebase Migration Preview', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MigrationPreviewScreen()))),
-              _menuRow(Icons.auto_awesome, 'উন্নত ফিচারসমূহ', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdvancedFeaturesScreen()))),
-              _menuRow(Icons.notifications_none_rounded, 'নোটিফিকেশন সেটিংস', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppSettingsScreen()))),
-              _menuRow(Icons.security, 'সুরক্ষা ও গোপনীয়তা (PIN)', _showPinChangeDialog),
-              ValueListenableBuilder<ThemeMode>(valueListenable: themeNotifier, builder: (_, mode, __) => SwitchListTile(secondary: const Icon(Icons.dark_mode, color: AppColors.green), title: const Text('ডার্ক মোড'), value: mode == ThemeMode.dark, activeColor: AppColors.green, onChanged: (v) async { themeNotifier.value = v ? ThemeMode.dark : ThemeMode.light; final prefs = await SharedPreferences.getInstance(); await prefs.setBool('isDarkMode', v); })),
-              _menuRow(Icons.info_outline, 'অ্যাপ সম্পর্কে', () => showAboutDialog(context: context, applicationName: 'বিনিয়োগ উদ্যোক্তা', applicationVersion: '1.0.0', children: const [Text('সমিতির সব হিসাব এক অ্যাপে।')]))
-            ])),
-            const SizedBox(height: 16),
-            SizedBox(width: double.infinity, height: 56, child: ElevatedButton.icon(onPressed: _logout, icon: const Icon(Icons.logout), label: const Text('লগআউট', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)), style: ElevatedButton.styleFrom(backgroundColor: AppColors.logout, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), elevation: 0))),
-          ])),
-        ]),
-      )),
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _buildGreenHeader() => Container(width: double.infinity, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [AppColors.darkGreen, Color(0xFF006B3F)]), borderRadius: BorderRadius.vertical(bottom: Radius.circular(36))), child: Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 28), child: Column(children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () {}, icon: const Icon(Icons.person_outline, color: Colors.white)), const Text('প্রোফাইল', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)), IconButton(onPressed: _showPinChangeDialog, icon: const Icon(Icons.edit_outlined, color: Colors.white))]), const SizedBox(height: 12), Stack(children: [Container(padding: const EdgeInsets.all(4), decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.greenLight), child: GestureDetector(onTap: profilePicUrl.isNotEmpty ? _showFullImage : _pickAndUploadProfilePic, child: CircleAvatar(radius: 52, backgroundColor: const Color(0xFF0F8A52), backgroundImage: profilePicUrl.isNotEmpty && !profilePicUrl.startsWith('data:image/') ? NetworkImage(profilePicUrl) : null, child: profilePicUrl.startsWith('data:image/') ? ClipOval(child: Image.memory(base64Decode(profilePicUrl.substring(profilePicUrl.indexOf(',') + 1)), width: 104, height: 104, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.person, size: 56, color: Color(0xFFD9FFE9)))) : profilePicUrl.isEmpty ? const Icon(Icons.person, size: 56, color: Color(0xFFD9FFE9)) : null))), Positioned(right: 0, bottom: 2, child: GestureDetector(onTap: _pickAndUploadProfilePic, child: Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.goldMid, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)), child: isUploading ? const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.photo_camera_outlined, size: 18, color: Colors.white))))]), const SizedBox(height: 15), Row(mainAxisAlignment: MainAxisAlignment.center, children: [_socialCircle(const Color(0xFF1877F2), const Icon(Icons.facebook, color: Colors.white, size: 27), () => _openSocial(facebookUrl, 'Facebook')), const SizedBox(width: 14), _socialCircle(const Color(0xFF25D366), const Icon(Icons.chat_rounded, color: Colors.white, size: 25), () => _openSocial(whatsappUrl, 'WhatsApp')), const SizedBox(width: 14), _socialCircle(Colors.white, const Text('G', style: TextStyle(color: Color(0xFF4285F4), fontSize: 25, fontWeight: FontWeight.w800)), () => _openSocial(googleUrl, 'Google'))])])));
+  Widget _buildGreenHeader() {
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.darkGreen,
+            Color(0xFF006B3F),
+          ],
+        ),
+        borderRadius: BorderRadius.vertical(
+          bottom: Radius.circular(36),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () {},
+                  icon: const Icon(
+                    Icons.person_outline,
+                    color: Colors.white,
+                  ),
+                ),
+                const Text(
+                  'প্রোফাইল',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _showPinChangeDialog,
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Stack(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.greenLight,
+                  ),
+                  child: GestureDetector(
+                    onTap: profilePicUrl.isNotEmpty
+                        ? _showFullImage
+                        : _pickAndUploadProfilePic,
+                    child: CircleAvatar(
+                      radius: 52,
+                      backgroundColor: const Color(0xFF0F8A52),
+                      backgroundImage: profilePicUrl.isNotEmpty &&
+                              !profilePicUrl.startsWith('data:image/')
+                          ? NetworkImage(profilePicUrl)
+                          : null,
+                      child: profilePicUrl.startsWith('data:image/')
+                          ? ClipOval(
+                              child: Image.memory(
+                                base64Decode(
+                                  profilePicUrl.substring(
+                                    profilePicUrl.indexOf(',') + 1,
+                                  ),
+                                ),
+                                width: 104,
+                                height: 104,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(
+                                  Icons.person,
+                                  size: 56,
+                                  color: Color(0xFFD9FFE9),
+                                ),
+                              ),
+                            )
+                          : profilePicUrl.isEmpty
+                              ? const Icon(
+                                  Icons.person,
+                                  size: 56,
+                                  color: Color(0xFFD9FFE9),
+                                )
+                              : null,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 2,
+                  child: GestureDetector(
+                    onTap: _pickAndUploadProfilePic,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.goldMid,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white,
+                          width: 3,
+                        ),
+                      ),
+                      child: isUploading
+                          ? const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.photo_camera_outlined,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 15),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _socialCircle(
+                  const Color(0xFF1877F2),
+                  const Icon(
+                    Icons.facebook,
+                    color: Colors.white,
+                    size: 27,
+                  ),
+                  () => _openSocial(facebookUrl, 'Facebook'),
+                ),
+                const SizedBox(width: 14),
+                _socialCircle(
+                  const Color(0xFF25D366),
+                  const Icon(
+                    Icons.chat_rounded,
+                    color: Colors.white,
+                    size: 25,
+                  ),
+                  () => _openSocial(whatsappUrl, 'WhatsApp'),
+                ),
+                const SizedBox(width: 14),
+                _socialCircle(
+                  Colors.white,
+                  const Text(
+                    'G',
+                    style: TextStyle(
+                      color: Color(0xFF4285F4),
+                      fontSize: 25,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  () => _openSocial(googleUrl, 'Google'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-  Widget _socialCircle(Color color, Widget child, VoidCallback onTap) => InkWell(onTap: onTap, customBorder: const CircleBorder(), child: Container(width: 48, height: 48, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: child));
+  Widget _socialCircle(
+    Color color,
+    Widget child,
+    VoidCallback onTap,
+  ) {
+    return InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: Container(
+        width: 48,
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+        ),
+        child: child,
+      ),
+    );
+  }
 
-  Widget _buildNameAndRole() => Column(children: [Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w700, color: AppColors.darkGreen)), const SizedBox(height: 8), Container(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6), decoration: BoxDecoration(color: AppColors.gold, borderRadius: BorderRadius.circular(999)), child: Text(_isAdmin ? 'অ্যাডমিন' : 'সাধারণ সদস্য', style: const TextStyle(color: Color(0xFF3A2A00), fontSize: 15, fontWeight: FontWeight.w600)))]);
+  Widget _buildNameAndRole() {
+    return Column(
+      children: [
+        Text(
+          name,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 25,
+            fontWeight: FontWeight.w700,
+            color: AppColors.darkGreen,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.gold,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            _isAdmin ? 'অ্যাডমিন' : 'সাধারণ সদস্য',
+            style: const TextStyle(
+              color: Color(0xFF3A2A00),
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
-  Widget _buildProfileInfo(bool isDark) => _whiteCard(isDark, padding: EdgeInsets.zero, child: Column(children: [_infoRow('সদস্য নং', memberNo.isEmpty ? '—' : memberNo, 'মোবাইল', phone.isEmpty ? '—' : phone, true), const Divider(height: 1, color: AppColors.divider), _infoRow('যোগদানের তারিখ', joinDate.isEmpty ? '—' : joinDate, 'ঠিকানা', address.isEmpty ? '—' : address, false)]));
-  Widget _infoRow(String a, String av, String b, String bv, bool first) => IntrinsicHeight(child: Row(children: [_infoCell(a, av, true), Container(width: 1, color: AppColors.divider), _infoCell(b, bv, false)]));
-  Widget _infoCell(String label, String value, bool left) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)), const SizedBox(height: 4), Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.text))])));
+  Widget _buildProfileInfo(bool isDark) {
+    return _whiteCard(
+      isDark,
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          _infoRow(
+            'সদস্য নং',
+            memberNo.isEmpty ? '—' : memberNo,
+            'মোবাইল',
+            phone.isEmpty ? '—' : phone,
+            true,
+          ),
+          const Divider(
+            height: 1,
+            color: AppColors.divider,
+          ),
+          _infoRow(
+            'যোগদানের তারিখ',
+            joinDate.isEmpty ? '—' : joinDate,
+            'ঠিকানা',
+            address.isEmpty ? '—' : address,
+            false,
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _greenSummary(String label, String value, IconData icon, VoidCallback onTap) => Expanded(child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: Container(height: 105, padding: const EdgeInsets.all(10), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF0B7A45), Color(0xFF06A25A)]), borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: AppColors.darkGreen.withOpacity(.12), blurRadius: 10, offset: const Offset(0, 4))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: const Color(0xFFD9FFE9), size: 19), Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFFD9FFE9))), FittedBox(child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)))]))));
-  Widget _goldSummary(String label, String value, IconData icon, VoidCallback onTap) => Expanded(child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: Container(height: 105, padding: const EdgeInsets.all(10), decoration: BoxDecoration(gradient: const LinearGradient(colors: [AppColors.goldMid, AppColors.goldDark]), borderRadius: BorderRadius.circular(16)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(icon, color: const Color(0xFF3A2A00), size: 19), Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF3A2A00))), FittedBox(child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF2B1F00))))]))));
-  Widget _statementTile(String title, String subtitle, List<Color> colors, Color textColor, VoidCallback onTap) => InkWell(onTap: onTap, borderRadius: BorderRadius.circular(15), child: Container(minHeight: 86, padding: const EdgeInsets.all(12), decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors), borderRadius: BorderRadius.circular(15)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textColor)), const SizedBox(height: 4), Text(subtitle, style: TextStyle(fontSize: 11, color: textColor)), const SizedBox(height: 7), Icon(Icons.picture_as_pdf_rounded, color: textColor, size: 19)])));
-  Widget _whiteCard(bool isDark, {required Widget child, EdgeInsets padding = const EdgeInsets.all(15)}) => Container(width: double.infinity, padding: padding, decoration: BoxDecoration(color: isDark ? const Color(0xFF1D2A24) : Colors.white, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: AppColors.darkGreen.withOpacity(.07), blurRadius: 14, offset: const Offset(0, 4))]), child: child);
-  Widget _menuRow(IconData icon, String title, VoidCallback onTap) => ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 16), leading: Icon(icon, color: AppColors.green), title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)), trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF7A8F84)), onTap: onTap);
+  Widget _infoRow(
+    String a,
+    String av,
+    String b,
+    String bv,
+    bool first,
+  ) {
+    return IntrinsicHeight(
+      child: Row(
+        children: [
+          _infoCell(a, av, true),
+          Container(
+            width: 1,
+            color: AppColors.divider,
+          ),
+          _infoCell(b, bv, false),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoCell(
+    String label,
+    String value,
+    bool left,
+  ) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.text,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _greenSummary(
+    String label,
+    String value,
+    IconData icon,
+    VoidCallback onTap,
+  ) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 105,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [
+                Color(0xFF0B7A45),
+                Color(0xFF06A25A),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.darkGreen.withOpacity(.12),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(
+                icon,
+                color: const Color(0xFFD9FFE9),
+                size: 19,
+              ),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFFD9FFE9),
+                ),
+              ),
+              FittedBox(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _goldSummary(
+    String label,
+    String value,
+    IconData icon,
+    VoidCallback onTap,
+  ) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 105,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [
+                AppColors.goldMid,
+                AppColors.goldDark,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(
+                icon,
+                color: const Color(0xFF3A2A00),
+                size: 19,
+              ),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF3A2A00),
+                ),
+              ),
+              FittedBox(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF2B1F00),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statementTile(
+    String title,
+    String subtitle,
+    List<Color> colors,
+    Color textColor,
+    VoidCallback onTap,
+  ) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(15),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 86),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: colors,
+          ),
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 11,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Icon(
+              Icons.picture_as_pdf_rounded,
+              color: textColor,
+              size: 19,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _whiteCard(
+    bool isDark, {
+    required Widget child,
+    EdgeInsets padding = const EdgeInsets.all(15),
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1D2A24)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.darkGreen.withOpacity(.07),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _menuRow(
+    IconData icon,
+    String title,
+    VoidCallback onTap,
+  ) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+      ),
+      leading: Icon(
+        icon,
+        color: AppColors.green,
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: Color(0xFF7A8F84),
+      ),
+      onTap: onTap,
+    );
+  }
 
   Widget _buildStatCard(
     String title,
