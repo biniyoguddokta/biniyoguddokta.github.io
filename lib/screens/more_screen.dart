@@ -283,13 +283,14 @@ class _MoreScreenState extends State<MoreScreen> {
                           setDialogState(() => isSavingSocial = true);
 
                           try {
+                            // ১. এখানে প্যারামিটারের নাম সংশোধন করা হয়েছে
                             final result =
                                 await ApiService.updateMemberProfile(
                               phone: phone,
-                              whatsapp: whatsappController.text.trim(),
-                              messenger: messengerController.text.trim(),
-                              facebook: facebookController.text.trim(),
-                              google: googleController.text.trim(),
+                              whatsappLink: whatsappController.text.trim(),
+                              messengerLink: messengerController.text.trim(),
+                              facebookLink: facebookController.text.trim(),
+                              googleLink: googleController.text.trim(),
                             );
 
                             if (!mounted || !dialogContext.mounted) return;
@@ -1175,7 +1176,7 @@ class _MoreScreenState extends State<MoreScreen> {
               color: Colors.black87,
               alignment: Alignment.center,
               child: _profileImage(
-                profilePicUrl,
+                url: profilePicUrl, // ২. এখানে url: যোগ করা হয়েছে
                 width: double.infinity,
                 height: double.infinity,
                 fit: BoxFit.contain,
