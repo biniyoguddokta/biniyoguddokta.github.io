@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -21,15 +20,12 @@ class AppColors {
   static const Color darkGreen = Color(0xFF075B38);
   static const Color green = Color(0xFF0B8F50);
   static const Color greenLight = Color(0xFFD9FFE9);
-
   static const Color gold = Color(0xFFFFD36A);
   static const Color goldMid = Color(0xFFE5B93F);
   static const Color goldDark = Color(0xFFC99720);
-
   static const Color text = Color(0xFF26352D);
   static const Color muted = Color(0xFF7A8F84);
   static const Color divider = Color(0xFFE5EBE7);
-
   static const Color logout = Color(0xFFD84343);
 }
 
@@ -41,27 +37,32 @@ class MoreScreen extends StatefulWidget {
 }
 
 class _MoreScreenState extends State<MoreScreen> {
-  String name = "";
-  String role = "";
-  String phone = "";
-  String profilePicUrl = "";
+  String name = '';
+  String role = '';
+  String phone = '';
+  String profilePicUrl = '';
 
-  String memberNo = "";
-  String joinDate = "";
-  String address = "";
+  String memberNo = '';
+  String joinDate = '';
+  String address = '';
 
-  String facebookUrl = "";
-  String whatsappUrl = "";
-  String googleUrl = "";
+  String facebookUrl = '';
+  String whatsappUrl = '';
+  String messengerUrl = '';
+  String googleUrl = '';
 
   bool isLoadingStats = true;
   bool isUploading = false;
+  bool isSavingSocial = false;
   bool _showInvestment = false;
 
-  double totalDeposit = 0.0;
-  double myProfitShare = 0.0;
-  double myIncome = 0.0;
-  double totalInvestment = 0.0;
+  double totalDeposit = 0;
+  double myProfitShare = 0;
+  double myIncome = 0;
+  double totalInvestment = 0;
+
+  double projectProfitShare = 0;
+  double installmentProfitShare = 0;
 
   int activeProjects = 0;
   int totalMembers = 0;
@@ -70,9 +71,8 @@ class _MoreScreenState extends State<MoreScreen> {
   List<dynamic> myInvestments = [];
 
   bool get _isAdmin {
-    final normalizedRole = role.trim().toLowerCase();
-    return normalizedRole == 'admin' ||
-        normalizedRole == 'administrator';
+    final value = role.trim().toLowerCase();
+    return value == 'admin' || value == 'administrator';
   }
 
   @override
@@ -83,26 +83,25 @@ class _MoreScreenState extends State<MoreScreen> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
-
     if (!mounted) return;
 
     setState(() {
-      name = prefs.getString('userName') ?? "User";
-      role = prefs.getString('userRole') ?? "Member";
-      phone = prefs.getString('userPhone') ?? "";
+      name = prefs.getString('userName') ?? 'User';
+      role = prefs.getString('userRole') ?? 'Member';
+      phone = prefs.getString('userPhone') ?? '';
 
-      final savedPic = prefs.getString('userPic') ?? "";
-
-      if (savedPic.isNotEmpty) {
-        profilePicUrl =
-            "$savedPic&t=${DateTime.now().millisecondsSinceEpoch}";
-      } else {
-        profilePicUrl = "";
-      }
+      final savedPic = prefs.getString('userPic') ?? '';
+      profilePicUrl = savedPic.isEmpty
+          ? ''
+          : savedPic.startsWith('data:image/')
+              ? savedPic
+              : '$savedPic${savedPic.contains('?') ? '&' : '?'}t=${DateTime.now().millisecondsSinceEpoch}';
     });
 
-    _loadProfileDetails();
-    _fetchStats();
+    await Future.wait([
+      _loadProfileDetails(),
+      _fetchStats(),
+    ]);
   }
 
   String _cleanPhone(String value) {
@@ -110,16 +109,24 @@ class _MoreScreenState extends State<MoreScreen> {
     return digits.startsWith('0') ? digits.substring(1) : digits;
   }
 
+  String _pickValue(Map data, List<String> keys) {
+    for (final key in keys) {
+      final value = data[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        return value.toString().trim();
+      }
+    }
+    return '';
+  }
+
   Future<void> _loadProfileDetails() async {
     try {
       final members = await ApiService.getAllMembers();
-
       if (members is! List) return;
 
       final current = members.cast<dynamic>().firstWhere(
         (m) {
           if (m is! Map) return false;
-
           return _cleanPhone(
                 (m['Phone'] ?? m['phone'] ?? '').toString(),
               ) ==
@@ -130,20 +137,8 @@ class _MoreScreenState extends State<MoreScreen> {
 
       if (current is! Map || !mounted) return;
 
-      String pick(List<String> keys) {
-        for (final key in keys) {
-          final value = current[key];
-
-          if (value != null && value.toString().trim().isNotEmpty) {
-            return value.toString().trim();
-          }
-        }
-
-        return '';
-      }
-
       setState(() {
-        memberNo = pick([
+        memberNo = _pickValue(current, [
           'MemberID',
           'MemberId',
           'memberId',
@@ -152,7 +147,7 @@ class _MoreScreenState extends State<MoreScreen> {
           'ID',
         ]);
 
-        joinDate = pick([
+        joinDate = _pickValue(current, [
           'JoinDate',
           'joinDate',
           'JoiningDate',
@@ -160,21 +155,21 @@ class _MoreScreenState extends State<MoreScreen> {
           'Date',
         ]);
 
-        address = pick([
+        address = _pickValue(current, [
           'Address',
           'address',
           'PresentAddress',
           'presentAddress',
         ]);
 
-        facebookUrl = pick([
+        facebookUrl = _pickValue(current, [
           'Facebook',
           'facebook',
           'FacebookUrl',
           'facebookUrl',
         ]);
 
-        whatsappUrl = pick([
+        whatsappUrl = _pickValue(current, [
           'WhatsApp',
           'Whatsapp',
           'whatsapp',
@@ -182,7 +177,14 @@ class _MoreScreenState extends State<MoreScreen> {
           'whatsappUrl',
         ]);
 
-        googleUrl = pick([
+        messengerUrl = _pickValue(current, [
+          'Messenger',
+          'messenger',
+          'MessengerUrl',
+          'messengerUrl',
+        ]);
+
+        googleUrl = _pickValue(current, [
           'Google',
           'google',
           'GoogleUrl',
@@ -200,13 +202,17 @@ class _MoreScreenState extends State<MoreScreen> {
       return;
     }
 
-    final raw = kind == 'WhatsApp' && !value.startsWith('http')
-        ? 'https://wa.me/${value.replaceAll(RegExp(r'\D'), '')}'
-        : value;
+    String raw = value.trim();
 
-    final uri = Uri.tryParse(
-      raw.startsWith('http') ? raw : 'https://$raw',
-    );
+    if (kind == 'WhatsApp' && !raw.startsWith('http')) {
+      raw = 'https://wa.me/${raw.replaceAll(RegExp(r'\D'), '')}';
+    } else if (kind == 'Messenger' && !raw.startsWith('http')) {
+      raw = 'https://m.me/${raw.replaceAll('@', '')}';
+    } else if (!raw.startsWith('http')) {
+      raw = 'https://$raw';
+    }
+
+    final uri = Uri.tryParse(raw);
 
     if (uri == null ||
         !await launchUrl(
@@ -217,9 +223,508 @@ class _MoreScreenState extends State<MoreScreen> {
     }
   }
 
-  Future<void> _downloadStatement({
-    required bool organization,
-  }) async {
+  Future<void> _editSocialLinks() async {
+    final facebookController = TextEditingController(text: facebookUrl);
+    final whatsappController = TextEditingController(text: whatsappUrl);
+    final messengerController = TextEditingController(text: messengerUrl);
+    final googleController = TextEditingController(text: googleUrl);
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text(
+                'সামাজিক যোগাযোগের লিংক',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _socialInput(
+                      facebookController,
+                      'Facebook লিংক',
+                      Icons.facebook,
+                    ),
+                    const SizedBox(height: 12),
+                    _socialInput(
+                      whatsappController,
+                      'WhatsApp নম্বর বা লিংক',
+                      Icons.chat_rounded,
+                    ),
+                    const SizedBox(height: 12),
+                    _socialInput(
+                      messengerController,
+                      'Messenger লিংক',
+                      Icons.messenger_outline_rounded,
+                    ),
+                    const SizedBox(height: 12),
+                    _socialInput(
+                      googleController,
+                      'Google / Website লিংক',
+                      Icons.language_rounded,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSavingSocial
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('বাতিল'),
+                ),
+                ElevatedButton(
+                  onPressed: isSavingSocial
+                      ? null
+                      : () async {
+                          setDialogState(() => isSavingSocial = true);
+
+                          try {
+                            final result =
+                                await ApiService.updateMemberProfile(
+                              phone: phone,
+                              whatsapp: whatsappController.text.trim(),
+                              messenger: messengerController.text.trim(),
+                              facebook: facebookController.text.trim(),
+                              google: googleController.text.trim(),
+                            );
+
+                            if (!mounted || !dialogContext.mounted) return;
+
+                            if (result['status'] == 'success' ||
+                                result['message'] == 'Updated') {
+                              setState(() {
+                                facebookUrl = facebookController.text.trim();
+                                whatsappUrl = whatsappController.text.trim();
+                                messengerUrl = messengerController.text.trim();
+                                googleUrl = googleController.text.trim();
+                              });
+
+                              Navigator.pop(dialogContext);
+                              _showMessage('সামাজিক যোগাযোগের লিংক আপডেট হয়েছে।');
+                            } else {
+                              setDialogState(() => isSavingSocial = false);
+                              _showMessage(
+                                result['message']?.toString() ??
+                                    'লিংক আপডেট করা যায়নি।',
+                                isError: true,
+                              );
+                            }
+                          } catch (e) {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => isSavingSocial = false);
+                            }
+                            _showMessage(
+                              'লিংক আপডেট করা যায়নি: $e',
+                              isError: true,
+                            );
+                          }
+                        },
+                  child: isSavingSocial
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('সেভ করুন'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    facebookController.dispose();
+    whatsappController.dispose();
+    messengerController.dispose();
+    googleController.dispose();
+  }
+
+  Widget _socialInput(
+    TextEditingController controller,
+    String label,
+    IconData icon,
+  ) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.url,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: AppColors.green),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadProfilePic() async {
+    if (isUploading) return;
+
+    try {
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 900,
+        maxHeight: 900,
+      );
+
+      if (image == null || !mounted) return;
+
+      setState(() => isUploading = true);
+
+      final bytes = await image.readAsBytes();
+      final base64Data = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+
+      final result = await ApiService.updateProfilePic(
+        phone: phone,
+        base64: base64Data,
+      );
+
+      if (result['status'] == 'success' ||
+          result['message'] == 'Updated' ||
+          result['message'].toString().contains('302')) {
+        final members = await ApiService.getAllMembers();
+
+        if (members is List) {
+          final myData = members.cast<dynamic>().firstWhere(
+            (m) {
+              if (m is! Map) return false;
+              return _cleanPhone(
+                    (m['Phone'] ?? m['phone'] ?? '').toString(),
+                  ) ==
+                  _cleanPhone(phone);
+            },
+            orElse: () => null,
+          );
+
+          if (myData is Map) {
+            final pic = _pickValue(myData, [
+              'ProfilePicUrl',
+              'profilePicUrl',
+              'ProfilePic',
+              'profilePic',
+            ]);
+
+            if (pic.isNotEmpty) {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString('userPic', pic);
+
+              if (mounted) {
+                setState(() => profilePicUrl = pic);
+              }
+            }
+          }
+        }
+
+        if (mounted) {
+          _showMessage('প্রোফাইল ছবি আপডেট হয়েছে।');
+        }
+      } else {
+        _showMessage(
+          result['message']?.toString() ?? 'ছবি আপলোড করা যায়নি।',
+          isError: true,
+        );
+      }
+    } catch (e) {
+      _showMessage('ছবি আপলোড করা যায়নি: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => isUploading = false);
+    }
+  }
+
+  double _amountOf(dynamic value) {
+    return double.tryParse(
+          (value ?? '0').toString().replaceAll(',', '').trim(),
+        ) ??
+        0;
+  }
+
+  String _valueOf(dynamic item, String key, [String alternate = '']) {
+    if (item is! Map) return '';
+    return (item[key] ?? (alternate.isEmpty ? null : item[alternate]) ?? '')
+        .toString()
+        .trim();
+  }
+
+  Future<void> _fetchStats() async {
+    if (!mounted) return;
+    setState(() => isLoadingStats = true);
+
+    try {
+      final results = await Future.wait([
+        ApiService.getAllMembers(),
+        ApiService.getTransactions(),
+        ApiService.getInvestments(),
+        ApiService.getInstallmentData(),
+      ]);
+
+      final members = results[0] is List
+          ? results[0] as List
+          : <dynamic>[];
+
+      final transactions = results[1] is List
+          ? results[1] as List
+          : <dynamic>[];
+
+      final investments = results[2] is List
+          ? results[2] as List
+          : <dynamic>[];
+
+      final installmentData = results[3];
+
+      final contracts = installmentData is Map &&
+              installmentData['contracts'] is List
+          ? installmentData['contracts'] as List
+          : <dynamic>[];
+
+      final myTx = transactions.where((tx) {
+        if (tx is! Map) return false;
+
+        final txPhone = _valueOf(tx, 'Phone', 'phone');
+        final txName = _valueOf(tx, 'MemberName', 'memberName');
+
+        return (txPhone.isNotEmpty &&
+                _cleanPhone(txPhone) == _cleanPhone(phone)) ||
+            (txName.isNotEmpty && txName == name.trim());
+      }).toList();
+
+      double deposit = 0;
+      double income = 0;
+
+      for (final tx in myTx) {
+        if (tx is! Map) continue;
+
+        final status = _valueOf(tx, 'Status', 'status').toLowerCase();
+        if (status.isNotEmpty &&
+            status != 'paid' &&
+            status != 'পরিশোধিত' &&
+            status != 'সম্পন্ন') {
+          continue;
+        }
+
+        final amount = _amountOf(tx['Amount'] ?? tx['amount']);
+        final type = _valueOf(tx, 'Type', 'type');
+
+        if (type == 'জমা' || type == 'বিলম্ব ফী') {
+          deposit += amount;
+        }
+
+        if (type == 'আয়' || type == 'আয়') {
+          income += amount;
+        }
+      }
+
+      double investment = 0;
+      double projectProfit = 0;
+      int projectCount = 0;
+      final myInv = <dynamic>[];
+
+      for (final inv in investments) {
+        if (inv is! Map) continue;
+
+        final invPhone = _valueOf(inv, 'Phone', 'phone');
+        final invMember = _valueOf(inv, 'MemberName', 'memberName');
+
+        final belongsToMe =
+            (invPhone.isNotEmpty &&
+                _cleanPhone(invPhone) == _cleanPhone(phone)) ||
+            (invMember.isNotEmpty && invMember == name.trim());
+
+        if (!belongsToMe) continue;
+
+        investment += _amountOf(
+          inv['InvestAmount'] ?? inv['investAmount'],
+        );
+
+        projectProfit += _amountOf(
+          inv['ProfitAmount'] ?? inv['profitAmount'],
+        );
+
+        final status = _valueOf(inv, 'Status', 'status');
+        if (status == 'সক্রিয়' || status == 'চলমান') {
+          projectCount++;
+        }
+
+        myInv.add(inv);
+      }
+
+      double installmentProfit = 0;
+      int activeInstallments = 0;
+
+      for (final contract in contracts) {
+        if (contract is! Map) continue;
+
+        final contractPhone = _valueOf(contract, 'Phone', 'phone');
+        final contractMember = _valueOf(
+          contract,
+          'MemberName',
+          'memberName',
+        );
+
+        final belongsToMe =
+            (contractPhone.isNotEmpty &&
+                _cleanPhone(contractPhone) == _cleanPhone(phone)) ||
+            (contractMember.isNotEmpty &&
+                contractMember == name.trim());
+
+        if (!belongsToMe) continue;
+
+        final cost = _amountOf(
+          contract['CostPrice'] ?? contract['costPrice'],
+        );
+        final sale = _amountOf(
+          contract['SalePrice'] ?? contract['salePrice'],
+        );
+
+        installmentProfit +=
+            (sale - cost).clamp(0.0, double.infinity).toDouble();
+
+        final status = _valueOf(contract, 'Status', 'status').toLowerCase();
+        if (![
+          'সম্পন্ন',
+          'বাতিল',
+          'cancelled',
+          'completed',
+        ].contains(status)) {
+          activeInstallments++;
+        }
+      }
+
+      final memberCount = members.isEmpty ? 1 : members.length;
+
+      final projectShare = projectProfit / memberCount;
+      final installmentShare = installmentProfit / memberCount;
+
+      if (!mounted) return;
+
+      setState(() {
+        totalMembers = members.length;
+        myTransactions = myTx.reversed.toList();
+        totalDeposit = deposit;
+        myIncome = income;
+        totalInvestment = investment;
+        projectProfitShare = projectShare;
+        installmentProfitShare = installmentShare;
+        myProfitShare = projectShare + installmentShare;
+        activeProjects = projectCount + activeInstallments;
+        myInvestments = myInv;
+        isLoadingStats = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() => isLoadingStats = false);
+      debugPrint('MoreScreen stats load failed: $e');
+    }
+  }
+
+  void _showIncomeBreakdown() {
+    final entries = <Map<String, dynamic>>[
+      {
+        'title': 'বিনিয়োগ প্রকল্পের লাভ',
+        'amount': projectProfitShare,
+        'icon': Icons.trending_up_rounded,
+      },
+      {
+        'title': 'কিস্তি পণ্যের লাভ',
+        'amount': installmentProfitShare,
+        'icon': Icons.shopping_bag_outlined,
+      },
+      {
+        'title': 'অন্যান্য আয়',
+        'amount': myIncome,
+        'icon': Icons.account_balance_wallet_outlined,
+      },
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (context) {
+        final total = myProfitShare + myIncome;
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'আমার লাভ / আয়ের বিবরণ',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ...entries.map((entry) {
+                  final amount = entry['amount'] as double;
+
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.greenLight,
+                      child: Icon(
+                        entry['icon'] as IconData,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+                    title: Text(entry['title'] as String),
+                    trailing: Text(
+                      '৳ ${amount.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+                  );
+                }),
+                const Divider(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'মোট লাভ / আয়',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '৳ ${total.toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.green,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : AppColors.darkGreen,
+      ),
+    );
+  }
+
+  Future<void> _downloadStatement({required bool organization}) async {
     final all = organization
         ? await ApiService.getTransactions()
         : myTransactions;
@@ -231,7 +736,6 @@ class _MoreScreenState extends State<MoreScreen> {
     if (!mounted) return;
 
     String period = 'সকল মাস';
-
     final monthOptions = <String>{'সকল মাস'};
 
     for (final tx in rows) {
@@ -244,7 +748,6 @@ class _MoreScreenState extends State<MoreScreen> {
       ).toString();
 
       final parsed = DateTime.tryParse(date);
-
       if (parsed != null) {
         monthOptions.add(
           '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}',
@@ -264,31 +767,41 @@ class _MoreScreenState extends State<MoreScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final scheme = Theme.of(context).colorScheme;
+
             return AlertDialog(
               title: Text(
-                organization
-                    ? 'সম্পূর্ণ সংগঠনের হিসাব'
-                    : 'আমার হিসাব',
+                organization ? 'সম্পূর্ণ সংগঠনের হিসাব' : 'আমার হিসাব',
               ),
               content: DropdownButtonFormField<String>(
                 value: period,
                 isExpanded: true,
-                dropdownColor: Theme.of(context).colorScheme.surface,
+                dropdownColor: scheme.surface,
                 style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
+                  color: scheme.onSurface,
+                  fontSize: 15,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'সময় নির্বাচন',
+                  labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+                  filled: true,
+                  fillColor: scheme.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                items: sortedMonths.map((m) {
-                  return DropdownMenuItem(
-                    value: m,
-                    child: Text(m),
+                items: sortedMonths.map((month) {
+                  return DropdownMenuItem<String>(
+                    value: month,
+                    child: Text(
+                      month,
+                      style: TextStyle(color: scheme.onSurface),
+                    ),
                   );
                 }).toList(),
-                onChanged: (v) {
-                  if (v != null) {
-                    setDialogState(() => period = v);
+                onChanged: (value) {
+                  if (value != null) {
+                    setDialogState(() => period = value);
                   }
                 },
               ),
@@ -297,15 +810,11 @@ class _MoreScreenState extends State<MoreScreen> {
                   onPressed: () => Navigator.pop(dialogContext),
                   child: const Text('বাতিল'),
                 ),
-                ElevatedButton(
+                ElevatedButton.icon(
                   onPressed: () async {
                     Navigator.pop(dialogContext);
 
-                    final selected = _filterStatementRows(
-                      rows,
-                      period,
-                    );
-
+                    final selected = _filterStatementRows(rows, period);
                     final table = <List<String>>[
                       ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
                     ];
@@ -329,37 +838,36 @@ class _MoreScreenState extends State<MoreScreen> {
                         rows: table,
                       );
 
+                      // Share sheet থেকে Save to device / Drive নির্বাচন করা যাবে।
                       await PdfDocumentService.share(doc);
 
                       if (mounted) {
-                        _showMessage('PDF স্টেটমেন্ট তৈরি হয়েছে।');
+                        _showMessage('PDF তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।');
                       }
                     } catch (e) {
                       if (mounted) {
                         _showMessage(
-                          'স্টেটমেন্ট তৈরি করা যায়নি: $e',
+                          'PDF তৈরি করা যায়নি: $e',
                           isError: true,
                         );
                       }
                     }
                   },
-                  child: const Text('PDF তৈরি ও শেয়ার'),
+                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                  label: const Text('PDF সেভ / শেয়ার'),
                 ),
-                ElevatedButton(
+                ElevatedButton.icon(
                   onPressed: () async {
                     Navigator.pop(dialogContext);
-
-                    final selected = _filterStatementRows(
-                      rows,
-                      period,
-                    );
+                    final selected = _filterStatementRows(rows, period);
 
                     await _shareStatementPng(
                       selected,
                       '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period',
                     );
                   },
-                  child: const Text('PNG তৈরি ও শেয়ার'),
+                  icon: const Icon(Icons.image_outlined),
+                  label: const Text('PNG সেভ / শেয়ার'),
                 ),
               ],
             );
@@ -369,10 +877,7 @@ class _MoreScreenState extends State<MoreScreen> {
     );
   }
 
-  List<Map> _filterStatementRows(
-    List<Map> rows,
-    String period,
-  ) {
+  List<Map> _filterStatementRows(List<Map> rows, String period) {
     if (period == 'সকল মাস') return rows;
 
     return rows.where((tx) {
@@ -395,292 +900,7 @@ class _MoreScreenState extends State<MoreScreen> {
     }).toList();
   }
 
-  double _amountOf(dynamic value) {
-    return double.tryParse(
-          (value ?? '0').toString().replaceAll(',', '').trim(),
-        ) ??
-        0.0;
-  }
-
-  String _valueOf(
-    dynamic item,
-    String key, [
-    String alternate = '',
-  ]) {
-    if (item is! Map) return '';
-
-    return (item[key] ?? item[alternate] ?? '').toString().trim();
-  }
-
-  Future<void> _fetchStats() async {
-    if (!mounted) return;
-
-    setState(() => isLoadingStats = true);
-
-    try {
-      final results = await Future.wait([
-        ApiService.getAllMembers(),
-        ApiService.getTransactions(),
-        ApiService.getInvestments(),
-        ApiService.getInstallmentData(),
-      ]);
-
-      final membersRes = results[0];
-      final txRes = results[1];
-      final invRes = results[2];
-      final installmentRes = results[3];
-
-      final members =
-          membersRes is List ? membersRes : <dynamic>[];
-
-      final transactions =
-          txRes is List ? txRes : <dynamic>[];
-
-      final investments =
-          invRes is List ? invRes : <dynamic>[];
-
-      final contracts = installmentRes is Map &&
-              installmentRes['contracts'] is List
-          ? installmentRes['contracts'] as List
-          : <dynamic>[];
-
-      bool isActiveInvestment(dynamic item) {
-        final status = _valueOf(item, 'Status', 'status');
-
-        return status == 'সক্রিয়' || status == 'চলমান';
-      }
-
-      bool isActiveContract(dynamic item) {
-        final status =
-            _valueOf(item, 'Status', 'status').toLowerCase();
-
-        return ![
-          'সম্পন্ন',
-          'বাতিল',
-          'cancelled',
-          'completed',
-        ].contains(status);
-      }
-
-      final myTx = transactions.where((tx) {
-        if (tx is! Map) return false;
-
-        return _valueOf(tx, 'MemberName', 'memberName') ==
-            name.trim();
-      }).toList();
-
-      double tempDeposit = 0.0;
-      double tempIncome = 0.0;
-
-      for (final tx in myTx) {
-        if (tx is! Map) continue;
-
-        final status = _valueOf(tx, 'Status', 'status');
-
-        if (status != 'Paid') continue;
-
-        final amount = _amountOf(
-          tx['Amount'] ?? tx['amount'],
-        );
-
-        final type = _valueOf(tx, 'Type', 'type');
-
-        if (type == 'জমা' || type == 'বিলম্ব ফী') {
-          tempDeposit += amount;
-        }
-
-        if (type == 'আয়') {
-          tempIncome += amount;
-        }
-      }
-
-      double tempInvestment = 0.0;
-      double totalProjectProfit = 0.0;
-
-      int tempActiveProjects = 0;
-
-      final myInv = <dynamic>[];
-
-      for (final inv in investments) {
-        if (inv is! Map) continue;
-
-        tempInvestment += _amountOf(
-          inv['InvestAmount'] ?? inv['investAmount'],
-        );
-
-        totalProjectProfit += _amountOf(
-          inv['ProfitAmount'] ?? inv['profitAmount'],
-        );
-
-        if (isActiveInvestment(inv)) {
-          tempActiveProjects++;
-        }
-
-        myInv.add(inv);
-      }
-
-      double installmentProfit = 0.0;
-      int activeInstallments = 0;
-
-      for (final contract in contracts) {
-        if (contract is! Map) continue;
-
-        final cost = _amountOf(
-          contract['CostPrice'] ?? contract['costPrice'],
-        );
-
-        final sale = _amountOf(
-          contract['SalePrice'] ?? contract['salePrice'],
-        );
-
-        installmentProfit +=
-            (sale - cost).clamp(0.0, double.infinity).toDouble();
-
-        if (isActiveContract(contract)) {
-          activeInstallments++;
-        }
-      }
-
-      final memberCount = members.length;
-
-      final totalExpectedProfit =
-          totalProjectProfit + installmentProfit;
-
-      final equalMemberProfit = memberCount > 0
-          ? totalExpectedProfit / memberCount
-          : 0.0;
-
-      if (!mounted) return;
-
-      setState(() {
-        totalMembers = memberCount;
-        myTransactions = myTx.reversed.toList();
-        totalDeposit = tempDeposit;
-        myIncome = tempIncome;
-        totalInvestment = tempInvestment;
-
-        activeProjects =
-            tempActiveProjects + activeInstallments;
-
-        myInvestments = myInv;
-        myProfitShare = equalMemberProfit;
-        isLoadingStats = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() => isLoadingStats = false);
-
-      debugPrint('MoreScreen stats load failed: $e');
-    }
-  }
-
-  void _showMessage(
-    String message, {
-    bool isError = false,
-  }) {
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red : Colors.green,
-      ),
-    );
-  }
-
-  Future<void> _pickAndUploadProfilePic() async {
-    if (isUploading) return;
-
-    try {
-      final ImagePicker picker = ImagePicker();
-
-      final XFile? image = await picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 10,
-        maxWidth: 200,
-        maxHeight: 200,
-      );
-
-      if (image == null || !mounted) return;
-
-      setState(() => isUploading = true);
-
-      final imageBytes = await image.readAsBytes();
-
-      final base64String = base64Encode(imageBytes);
-      final base64Data = "data:image/jpeg;base64,$base64String";
-
-      final res = await ApiService.updateProfilePic(
-        phone: phone,
-        base64: base64Data,
-      );
-
-      if (res['status'] == "success" ||
-          res['message'] == "Updated" ||
-          res['message'].toString().contains("302")) {
-        final members = await ApiService.getAllMembers();
-
-        if (members is List) {
-          final myData = members.cast<dynamic>().firstWhere(
-            (m) {
-              if (m is! Map) return false;
-
-              final memberPhone =
-                  (m['Phone'] ?? m['phone'] ?? '').toString();
-
-              return _cleanPhone(memberPhone) == _cleanPhone(phone);
-            },
-            orElse: () => null,
-          );
-
-          if (myData != null) {
-            final pic = myData is Map
-                ? (myData['ProfilePicUrl'] ??
-                        myData['profilePicUrl'])
-                    ?.toString()
-                : null;
-
-            if (pic != null && pic.isNotEmpty) {
-              final prefs =
-                  await SharedPreferences.getInstance();
-
-              final newPicUrl = pic.startsWith('data:image/')
-                  ? pic
-                  : "$pic&t=${DateTime.now().millisecondsSinceEpoch}";
-
-              await prefs.setString('userPic', newPicUrl);
-
-              if (!mounted) return;
-
-              setState(() => profilePicUrl = newPicUrl);
-            }
-          }
-        }
-
-        _showMessage("প্রোফাইল ছবি আপডেট হয়েছে!");
-      } else {
-        _showMessage(
-          res['message']?.toString() ?? "ছবি আপলোডে সমস্যা হয়েছে!",
-          isError: true,
-        );
-      }
-    } catch (e) {
-      _showMessage(
-        "ছবি আপলোড করা যায়নি: $e",
-        isError: true,
-      );
-    } finally {
-      if (mounted) {
-        setState(() => isUploading = false);
-      }
-    }
-  }
-
-  Future<void> _shareStatementPng(
-    List<Map> rows,
-    String title,
-  ) async {
+  Future<void> _shareStatementPng(List<Map> rows, String title) async {
     final boundaryKey = GlobalKey();
 
     try {
@@ -717,17 +937,15 @@ class _MoreScreenState extends State<MoreScreen> {
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
+                            color: AppColors.text,
                           ),
                         ),
                         const Divider(height: 24),
                         ...rows.map(
                           (tx) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 7,
-                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 7),
                             child: Row(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: Text(
@@ -776,7 +994,7 @@ class _MoreScreenState extends State<MoreScreen> {
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('বন্ধ'),
             ),
-            ElevatedButton(
+            ElevatedButton.icon(
               onPressed: () async {
                 try {
                   await WidgetsBinding.instance.endOfFrame;
@@ -788,10 +1006,7 @@ class _MoreScreenState extends State<MoreScreen> {
                     throw Exception('PNG preview unavailable');
                   }
 
-                  final image = await render.toImage(
-                    pixelRatio: 2.5,
-                  );
-
+                  final image = await render.toImage(pixelRatio: 2.5);
                   final data = await image.toByteData(
                     format: ui.ImageByteFormat.png,
                   );
@@ -819,252 +1034,31 @@ class _MoreScreenState extends State<MoreScreen> {
                   );
                 } catch (e) {
                   if (mounted) {
-                    _showMessage(
-                      'PNG তৈরি করা যায়নি: $e',
-                      isError: true,
-                    );
+                    _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
                   }
                 }
               },
-              child: const Text('PNG শেয়ার'),
+              icon: const Icon(Icons.save_alt_rounded),
+              label: const Text('সেভ / শেয়ার'),
             ),
           ],
         ),
       );
     } catch (e) {
       if (mounted) {
-        _showMessage(
-          'PNG তৈরি করা যায়নি: $e',
-          isError: true,
-        );
+        _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
       }
     }
   }
 
-  Future<void> _logout() async {
-    try {
-      await ApiService.logout();
+  void _showIncomeHistory() {
+    final incomeRows = myTransactions.where((tx) {
+      if (tx is! Map) return false;
+      final type = (tx['Type'] ?? tx['type'] ?? '').toString();
+      return type == 'আয়' || type == 'আয়';
+    }).toList();
 
-      if (!mounted) return;
-
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const LoginScreen(),
-        ),
-        (route) => false,
-      );
-    } catch (e) {
-      _showMessage(
-        "লগআউট করা যায়নি: $e",
-        isError: true,
-      );
-    }
-  }
-
-  void _showPinChangeDialog() {
-    final oldPinController = TextEditingController();
-    final newPinController = TextEditingController();
-    final confirmPinController = TextEditingController();
-
-    bool isSaving = false;
-    bool obscureOld = true;
-    bool obscureNew = true;
-    bool obscureConfirm = true;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          Future<void> submitPin() async {
-            if (isSaving) return;
-
-            final oldPin = oldPinController.text.trim();
-            final newPin = newPinController.text.trim();
-            final confirmPin =
-                confirmPinController.text.trim();
-
-            if (!RegExp(r'^\d{4,10}$').hasMatch(oldPin)) {
-              _showMessage(
-                "পুরোনো PIN ৪ থেকে ১০ ডিজিটের হতে হবে।",
-                isError: true,
-              );
-              return;
-            }
-
-            if (!RegExp(r'^\d{4,10}$').hasMatch(newPin)) {
-              _showMessage(
-                "নতুন PIN ৪ থেকে ১০ ডিজিটের হতে হবে!",
-                isError: true,
-              );
-              return;
-            }
-
-            if (RegExp(r'^(\d)\1{3,9}$').hasMatch(newPin)) {
-              _showMessage(
-                "একই সংখ্যা বারবার ব্যবহার করা যাবে না!",
-                isError: true,
-              );
-              return;
-            }
-
-            if (newPin == oldPin) {
-              _showMessage(
-                "নতুন PIN পুরোনো PIN থেকে আলাদা হতে হবে।",
-                isError: true,
-              );
-              return;
-            }
-
-            if (newPin != confirmPin) {
-              _showMessage(
-                "নতুন PIN এবং কনফার্ম PIN মিলছে না!",
-                isError: true,
-              );
-              return;
-            }
-
-            setDialogState(() => isSaving = true);
-
-            try {
-              final res = await ApiService.updatePin(
-                phone: phone,
-                oldPin: oldPin,
-                newPin: newPin,
-              );
-
-              if (!mounted || !dialogContext.mounted) return;
-
-              if (res['status'] == 'success') {
-                Navigator.pop(dialogContext);
-                _showMessage("PIN সফলভাবে আপডেট হয়েছে!");
-              } else {
-                setDialogState(() => isSaving = false);
-
-                _showMessage(
-                  res['message']?.toString() ??
-                      "PIN পরিবর্তন করা যায়নি।",
-                  isError: true,
-                );
-              }
-            } catch (e) {
-              if (!dialogContext.mounted) return;
-
-              setDialogState(() => isSaving = false);
-
-              _showMessage(
-                "PIN পরিবর্তন করা যায়নি: $e",
-                isError: true,
-              );
-            }
-          }
-
-          return AlertDialog(
-            title: const Text("PIN পরিবর্তন করুন"),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: oldPinController,
-                    obscureText: obscureOld,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
-                    decoration: InputDecoration(
-                      labelText: "পুরোনো PIN",
-                      counterText: "",
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscureOld
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setDialogState(
-                            () => obscureOld = !obscureOld,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: newPinController,
-                    obscureText: obscureNew,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
-                    decoration: InputDecoration(
-                      labelText: "নতুন PIN (৪-১০ ডিজিট)",
-                      counterText: "",
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscureNew
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setDialogState(
-                            () => obscureNew = !obscureNew,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: confirmPinController,
-                    obscureText: obscureConfirm,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
-                    decoration: InputDecoration(
-                      labelText: "নতুন PIN কনফার্ম করুন",
-                      counterText: "",
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscureConfirm
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setDialogState(
-                            () => obscureConfirm = !obscureConfirm,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSaving
-                    ? null
-                    : () => Navigator.pop(dialogContext),
-                child: const Text("বাতিল"),
-              ),
-              ElevatedButton(
-                onPressed: isSaving ? null : submitPin,
-                child: isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Text("সেভ"),
-              ),
-            ],
-          );
-        },
-      ),
-    ).then((_) {
-      oldPinController.dispose();
-      newPinController.dispose();
-      confirmPinController.dispose();
-    });
+    _showHistoryDialog('অন্যান্য আয়ের হিস্ট্রি', incomeRows, false);
   }
 
   void _showHistoryDialog(
@@ -1072,13 +1066,12 @@ class _MoreScreenState extends State<MoreScreen> {
     List<dynamic> data,
     bool isInvestment,
   ) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(25),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
       builder: (context) => DraggableScrollableSheet(
         initialChildSize: 0.7,
@@ -1100,15 +1093,12 @@ class _MoreScreenState extends State<MoreScreen> {
             const Divider(),
             Expanded(
               child: data.isEmpty
-                  ? const Center(
-                      child: Text("কোনো ডেটা নেই"),
-                    )
+                  ? const Center(child: Text('কোনো ডেটা নেই'))
                   : ListView.builder(
                       controller: scrollController,
                       itemCount: data.length,
                       itemBuilder: (context, index) {
                         final item = data[index];
-
                         if (item is! Map) {
                           return const SizedBox.shrink();
                         }
@@ -1117,7 +1107,7 @@ class _MoreScreenState extends State<MoreScreen> {
                           return ListTile(
                             leading: const Icon(
                               Icons.menu_book,
-                              color: Color(0xFF142F52),
+                              color: AppColors.darkGreen,
                             ),
                             title: Text(
                               (item['ProjectName'] ??
@@ -1126,39 +1116,32 @@ class _MoreScreenState extends State<MoreScreen> {
                                   .toString(),
                             ),
                             subtitle: Text(
-                              "৳ ${item['InvestAmount'] ?? item['investAmount'] ?? 0} | লাভ: ৳ ${item['ProfitAmount'] ?? item['profitAmount'] ?? 0}",
+                              '৳ ${item['InvestAmount'] ?? item['investAmount'] ?? 0}'
+                              ' | লাভ: ৳ ${item['ProfitAmount'] ?? item['profitAmount'] ?? 0}',
                             ),
                             trailing: Text(
-                              (item['Status'] ??
-                                      item['status'] ??
-                                      '')
+                              (item['Status'] ?? item['status'] ?? '')
                                   .toString(),
                             ),
                           );
                         }
 
                         final type =
-                            (item['Type'] ?? item['type'] ?? '')
-                                .toString();
+                            (item['Type'] ?? item['type'] ?? '').toString();
 
                         return ListTile(
                           leading: Icon(
                             type == 'জমা'
-                                ? Icons.arrow_downward
-                                : Icons.arrow_upward,
-                            color: type == 'জমা'
-                                ? Colors.green
-                                : Colors.red,
+                                ? Icons.arrow_downward_rounded
+                                : Icons.arrow_upward_rounded,
+                            color: type == 'জমা' ? Colors.green : Colors.red,
                           ),
                           title: Text(type),
                           subtitle: Text(
-                            (item['Note'] ??
-                                    item['note'] ??
-                                    '')
-                                .toString(),
+                            (item['Note'] ?? item['note'] ?? '').toString(),
                           ),
                           trailing: Text(
-                            "৳ ${item['Amount'] ?? item['amount'] ?? 0}",
+                            '৳ ${item['Amount'] ?? item['amount'] ?? 0}',
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
                             ),
@@ -1176,7 +1159,7 @@ class _MoreScreenState extends State<MoreScreen> {
   void _showFullImage() {
     if (profilePicUrl.isEmpty) return;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
@@ -1184,65 +1167,19 @@ class _MoreScreenState extends State<MoreScreen> {
         child: GestureDetector(
           onTap: () => Navigator.pop(context),
           child: InteractiveViewer(
-            panEnabled: true,
             minScale: 1,
             maxScale: 5,
             child: Container(
               width: double.infinity,
               height: double.infinity,
               color: Colors.black87,
-              child: profilePicUrl.startsWith('data:image/')
-                  ? Image.memory(
-                      base64Decode(
-                        profilePicUrl.substring(
-                          profilePicUrl.indexOf(',') + 1,
-                        ),
-                      ),
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const Center(
-                        child: Icon(
-                          Icons.broken_image,
-                          color: Colors.white,
-                          size: 48,
-                        ),
-                      ),
-                    )
-                  : Image.network(
-                      profilePicUrl,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (
-                        context,
-                        child,
-                        loadingProgress,
-                      ) {
-                        if (loadingProgress == null) return child;
-
-                        return const Center(
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                          ),
-                        );
-                      },
-                      errorBuilder: (context, error, stackTrace) =>
-                          const Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.broken_image,
-                              color: Colors.white,
-                              size: 60,
-                            ),
-                            SizedBox(height: 10),
-                            Text(
-                              "ছবিটি লোড করা যাচ্ছে না",
-                              style: TextStyle(color: Colors.white),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+              alignment: Alignment.center,
+              child: _profileImage(
+                profilePicUrl,
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
         ),
@@ -1250,19 +1187,240 @@ class _MoreScreenState extends State<MoreScreen> {
     );
   }
 
+  Widget _profileImage({
+    required String url,
+    required double width,
+    required double height,
+    BoxFit fit = BoxFit.cover,
+  }) {
+    if (url.startsWith('data:image/')) {
+      try {
+        return Image.memory(
+          base64Decode(url.substring(url.indexOf(',') + 1)),
+          width: width,
+          height: height,
+          fit: fit,
+          errorBuilder: (_, __, ___) => const Icon(
+            Icons.person,
+            size: 56,
+            color: AppColors.greenLight,
+          ),
+        );
+      } catch (_) {
+        return const Icon(
+          Icons.person,
+          size: 56,
+          color: AppColors.greenLight,
+        );
+      }
+    }
+
+    if (url.isNotEmpty) {
+      return Image.network(
+        url,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => const Icon(
+          Icons.person,
+          size: 56,
+          color: AppColors.greenLight,
+        ),
+      );
+    }
+
+    return const Icon(
+      Icons.person,
+      size: 56,
+      color: AppColors.greenLight,
+    );
+  }
+
+  Future<void> _logout() async {
+    try {
+      await ApiService.logout();
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      _showMessage('লগআউট করা যায়নি: $e', isError: true);
+    }
+  }
+
+  void _showPinChangeDialog() {
+    final oldPinController = TextEditingController();
+    final newPinController = TextEditingController();
+    final confirmPinController = TextEditingController();
+
+    bool isSaving = false;
+    bool obscureOld = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> submitPin() async {
+            if (isSaving) return;
+
+            final oldPin = oldPinController.text.trim();
+            final newPin = newPinController.text.trim();
+            final confirmPin = confirmPinController.text.trim();
+
+            if (!RegExp(r'^\d{4,10}$').hasMatch(oldPin)) {
+              _showMessage('পুরোনো PIN ৪ থেকে ১০ ডিজিটের হতে হবে।',
+                  isError: true);
+              return;
+            }
+
+            if (!RegExp(r'^\d{4,10}$').hasMatch(newPin)) {
+              _showMessage('নতুন PIN ৪ থেকে ১০ ডিজিটের হতে হবে।',
+                  isError: true);
+              return;
+            }
+
+            if (RegExp(r'^(\d)\1{3,9}$').hasMatch(newPin)) {
+              _showMessage('একই সংখ্যা বারবার ব্যবহার করা যাবে না।',
+                  isError: true);
+              return;
+            }
+
+            if (newPin == oldPin) {
+              _showMessage('নতুন PIN পুরোনো PIN থেকে আলাদা হতে হবে।',
+                  isError: true);
+              return;
+            }
+
+            if (newPin != confirmPin) {
+              _showMessage('নতুন PIN এবং কনফার্ম PIN মিলছে না।',
+                  isError: true);
+              return;
+            }
+
+            setDialogState(() => isSaving = true);
+
+            try {
+              final result = await ApiService.updatePin(
+                phone: phone,
+                oldPin: oldPin,
+                newPin: newPin,
+              );
+
+              if (!mounted || !dialogContext.mounted) return;
+
+              if (result['status'] == 'success') {
+                Navigator.pop(dialogContext);
+                _showMessage('PIN সফলভাবে আপডেট হয়েছে।');
+              } else {
+                setDialogState(() => isSaving = false);
+                _showMessage(
+                  result['message']?.toString() ?? 'PIN পরিবর্তন করা যায়নি।',
+                  isError: true,
+                );
+              }
+            } catch (e) {
+              if (!dialogContext.mounted) return;
+              setDialogState(() => isSaving = false);
+              _showMessage('PIN পরিবর্তন করা যায়নি: $e', isError: true);
+            }
+          }
+
+          return AlertDialog(
+            title: const Text('PIN পরিবর্তন করুন'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _pinField(
+                    oldPinController,
+                    'পুরোনো PIN',
+                    obscureOld,
+                    () => setDialogState(() => obscureOld = !obscureOld),
+                  ),
+                  const SizedBox(height: 12),
+                  _pinField(
+                    newPinController,
+                    'নতুন PIN (৪-১০ ডিজিট)',
+                    obscureNew,
+                    () => setDialogState(() => obscureNew = !obscureNew),
+                  ),
+                  const SizedBox(height: 12),
+                  _pinField(
+                    confirmPinController,
+                    'নতুন PIN কনফার্ম করুন',
+                    obscureConfirm,
+                    () => setDialogState(
+                      () => obscureConfirm = !obscureConfirm,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed:
+                    isSaving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('বাতিল'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving ? null : submitPin,
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('সেভ'),
+              ),
+            ],
+          );
+        },
+      ),
+    ).then((_) {
+      oldPinController.dispose();
+      newPinController.dispose();
+      confirmPinController.dispose();
+    });
+  }
+
+  Widget _pinField(
+    TextEditingController controller,
+    String label,
+    bool obscure,
+    VoidCallback toggle,
+  ) {
+    return TextField(
+      controller: controller,
+      obscureText: obscure,
+      keyboardType: TextInputType.number,
+      maxLength: 10,
+      decoration: InputDecoration(
+        labelText: label,
+        counterText: '',
+        suffixIcon: IconButton(
+          icon: Icon(
+            obscure ? Icons.visibility_off : Icons.visibility,
+          ),
+          onPressed: toggle,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark =
-        Theme.of(context).brightness == Brightness.dark;
-
-    final displayTotalProfit = myProfitShare;
-
-    final bg = isDark
-        ? const Color(0xFF101B17)
-        : const Color(0xFFF3F6F4);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: isDark
+          ? const Color(0xFF101B17)
+          : const Color(0xFFF3F6F4),
       body: SafeArea(
         bottom: false,
         child: SingleChildScrollView(
@@ -1286,38 +1444,31 @@ class _MoreScreenState extends State<MoreScreen> {
                       Row(
                         children: [
                           _greenSummary(
-                            'মোট লাভ',
-                            '৳ ${displayTotalProfit.toStringAsFixed(0)}',
-                            Icons.trending_up,
-                            () => _showHistoryDialog(
-                              'আমার লাভের হিস্ট্রি',
-                              myTransactions.where((tx) {
-                                return tx is Map &&
-                                    (tx['Type'] ?? tx['type']) == 'আয়';
-                              }).toList(),
-                              false,
-                            ),
+                            'মোট লাভ / আয়',
+                            '৳ ${(myProfitShare + myIncome).toStringAsFixed(0)}',
+                            Icons.trending_up_rounded,
+                            _showIncomeBreakdown,
                           ),
                           const SizedBox(width: 9),
                           _greenSummary(
-                            'আমার বিনিয়োগ',
+                            'আমার বিনিয়োগ',
                             _showInvestment
-                                ? '৳ ${totalInvestment.toStringAsFixed(0)}'
+                                ? '৳ ${(totalInvestment + totalDeposit).toStringAsFixed(0)}'
                                 : '৳ ******',
-                            Icons.account_balance_wallet,
+                            Icons.account_balance_wallet_rounded,
                             () => _showHistoryDialog(
-                              'আমার বিনিয়োগ',
+                              'আমার বিনিয়োগের বিবরণ',
                               myInvestments,
                               true,
                             ),
                           ),
                           const SizedBox(width: 9),
                           _goldSummary(
-                            'সক্রিয় প্রকল্প',
+                            'সক্রিয় প্রকল্প',
                             '$activeProjects টি',
-                            Icons.layers,
+                            Icons.layers_rounded,
                             () => _showHistoryDialog(
-                              'আমার জমার হিস্ট্রি',
+                              'আমার লেনদেনের হিস্ট্রি',
                               myTransactions,
                               false,
                             ),
@@ -1331,19 +1482,10 @@ class _MoreScreenState extends State<MoreScreen> {
                           children: [
                             const Expanded(
                               child: Text(
-                                'মোট জমা',
+                                'বিনিয়োগের পরিমাণ দেখান',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w600,
                                 ),
-                              ),
-                            ),
-                            Text(
-                              _showInvestment
-                                  ? '৳ ${totalDeposit.toStringAsFixed(0)}'
-                                  : '৳ ******',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.darkGreen,
                               ),
                             ),
                             IconButton(
@@ -1455,7 +1597,7 @@ class _MoreScreenState extends State<MoreScreen> {
                             ),
                           ),
                           _menuRow(
-                            Icons.security,
+                            Icons.security_rounded,
                             'সুরক্ষা ও গোপনীয়তা (PIN)',
                             _showPinChangeDialog,
                           ),
@@ -1470,8 +1612,8 @@ class _MoreScreenState extends State<MoreScreen> {
                                 title: const Text('ডার্ক মোড'),
                                 value: mode == ThemeMode.dark,
                                 activeColor: AppColors.green,
-                                onChanged: (v) async {
-                                  themeNotifier.value = v
+                                onChanged: (value) async {
+                                  themeNotifier.value = value
                                       ? ThemeMode.dark
                                       : ThemeMode.light;
 
@@ -1480,14 +1622,14 @@ class _MoreScreenState extends State<MoreScreen> {
 
                                   await prefs.setBool(
                                     'isDarkMode',
-                                    v,
+                                    value,
                                   );
                                 },
                               );
                             },
                           ),
                           _menuRow(
-                            Icons.info_outline,
+                            Icons.info_outline_rounded,
                             'অ্যাপ সম্পর্কে',
                             () => showAboutDialog(
                               context: context,
@@ -1558,13 +1700,7 @@ class _MoreScreenState extends State<MoreScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(
-                    Icons.person_outline,
-                    color: Colors.white,
-                  ),
-                ),
+                const SizedBox(width: 48),
                 const Text(
                   'প্রোফাইল',
                   style: TextStyle(
@@ -1574,7 +1710,8 @@ class _MoreScreenState extends State<MoreScreen> {
                   ),
                 ),
                 IconButton(
-                  onPressed: _showPinChangeDialog,
+                  tooltip: 'সামাজিক যোগাযোগের লিংক সম্পাদনা',
+                  onPressed: _editSocialLinks,
                   icon: const Icon(
                     Icons.edit_outlined,
                     color: Colors.white,
@@ -1598,36 +1735,17 @@ class _MoreScreenState extends State<MoreScreen> {
                     child: CircleAvatar(
                       radius: 52,
                       backgroundColor: const Color(0xFF0F8A52),
-                      backgroundImage: profilePicUrl.isNotEmpty &&
-                              !profilePicUrl.startsWith('data:image/')
-                          ? NetworkImage(profilePicUrl)
-                          : null,
-                      child: profilePicUrl.startsWith('data:image/')
-                          ? ClipOval(
-                              child: Image.memory(
-                                base64Decode(
-                                  profilePicUrl.substring(
-                                    profilePicUrl.indexOf(',') + 1,
-                                  ),
-                                ),
-                                width: 104,
-                                height: 104,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(
-                                  Icons.person,
-                                  size: 56,
-                                  color: Color(0xFFD9FFE9),
-                                ),
-                              ),
-                            )
-                          : profilePicUrl.isEmpty
-                              ? const Icon(
-                                  Icons.person,
-                                  size: 56,
-                                  color: Color(0xFFD9FFE9),
-                                )
-                              : null,
+                      child: ClipOval(
+                        child: SizedBox(
+                          width: 104,
+                          height: 104,
+                          child: _profileImage(
+                            url: profilePicUrl,
+                            width: 104,
+                            height: 104,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1635,7 +1753,7 @@ class _MoreScreenState extends State<MoreScreen> {
                   right: 0,
                   bottom: 2,
                   child: GestureDetector(
-                    onTap: _pickAndUploadProfilePic,
+                    onTap: isUploading ? null : _pickAndUploadProfilePic,
                     child: Container(
                       width: 36,
                       height: 36,
@@ -1690,6 +1808,16 @@ class _MoreScreenState extends State<MoreScreen> {
                 ),
                 const SizedBox(width: 14),
                 _socialCircle(
+                  const Color(0xFF0866FF),
+                  const Icon(
+                    Icons.messenger_outline_rounded,
+                    color: Colors.white,
+                    size: 25,
+                  ),
+                  () => _openSocial(messengerUrl, 'Messenger'),
+                ),
+                const SizedBox(width: 14),
+                _socialCircle(
                   Colors.white,
                   const Text(
                     'G',
@@ -1718,12 +1846,19 @@ class _MoreScreenState extends State<MoreScreen> {
       onTap: onTap,
       customBorder: const CircleBorder(),
       child: Container(
-        width: 48,
-        height: 48,
+        width: 46,
+        height: 46,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(.12),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
         child: child,
       ),
@@ -1776,50 +1911,32 @@ class _MoreScreenState extends State<MoreScreen> {
             memberNo.isEmpty ? '—' : memberNo,
             'মোবাইল',
             phone.isEmpty ? '—' : phone,
-            true,
           ),
-          const Divider(
-            height: 1,
-            color: AppColors.divider,
-          ),
+          const Divider(height: 1, color: AppColors.divider),
           _infoRow(
             'যোগদানের তারিখ',
             joinDate.isEmpty ? '—' : joinDate,
             'ঠিকানা',
             address.isEmpty ? '—' : address,
-            false,
           ),
         ],
       ),
     );
   }
 
-  Widget _infoRow(
-    String a,
-    String av,
-    String b,
-    String bv,
-    bool first,
-  ) {
+  Widget _infoRow(String a, String av, String b, String bv) {
     return IntrinsicHeight(
       child: Row(
         children: [
-          _infoCell(a, av, true),
-          Container(
-            width: 1,
-            color: AppColors.divider,
-          ),
-          _infoCell(b, bv, false),
+          _infoCell(a, av),
+          Container(width: 1, color: AppColors.divider),
+          _infoCell(b, bv),
         ],
       ),
     );
   }
 
-  Widget _infoCell(
-    String label,
-    String value,
-    bool left,
-  ) {
+  Widget _infoCell(String label, String value) {
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -1886,16 +2003,13 @@ class _MoreScreenState extends State<MoreScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(
-                icon,
-                color: const Color(0xFFD9FFE9),
-                size: 19,
-              ),
+              Icon(icon, color: AppColors.greenLight, size: 19),
               Text(
                 label,
+                maxLines: 2,
                 style: const TextStyle(
                   fontSize: 11,
-                  color: Color(0xFFD9FFE9),
+                  color: AppColors.greenLight,
                 ),
               ),
               FittedBox(
@@ -1948,6 +2062,7 @@ class _MoreScreenState extends State<MoreScreen> {
               ),
               Text(
                 label,
+                maxLines: 2,
                 style: const TextStyle(
                   fontSize: 11,
                   color: Color(0xFF3A2A00),
@@ -2031,9 +2146,7 @@ class _MoreScreenState extends State<MoreScreen> {
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF1D2A24)
-            : Colors.white,
+        color: isDark ? const Color(0xFF1D2A24) : Colors.white,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
@@ -2053,13 +2166,8 @@ class _MoreScreenState extends State<MoreScreen> {
     VoidCallback onTap,
   ) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-      ),
-      leading: Icon(
-        icon,
-        color: AppColors.green,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      leading: const Icon(Icons.circle, color: AppColors.green, size: 9),
       title: Text(
         title,
         style: const TextStyle(
@@ -2069,78 +2177,7 @@ class _MoreScreenState extends State<MoreScreen> {
       ),
       trailing: const Icon(
         Icons.chevron_right_rounded,
-        color: Color(0xFF7A8F84),
-      ),
-      onTap: onTap,
-    );
-  }
-
-  Widget _buildStatCard(
-    String title,
-    String value,
-    IconData icon,
-    Color color,
-    bool isDark,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.grey[800] : Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 5,
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: const TextStyle(
-              color: Colors.grey,
-              fontSize: 10,
-            ),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            child: Text(
-              value,
-              style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMenuTile(
-    IconData icon,
-    String title,
-    VoidCallback onTap,
-  ) {
-    return ListTile(
-      leading: Icon(
-        icon,
-        color: Colors.blueGrey,
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      trailing: const Icon(
-        Icons.arrow_forward_ios,
-        size: 16,
-        color: Colors.grey,
+        color: AppColors.muted,
       ),
       onTap: onTap,
     );
