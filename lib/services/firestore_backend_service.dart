@@ -353,9 +353,25 @@ class FirestoreBackendService {
     if (routes.containsKey(action)) {
       final route = routes[action]!;
       final record = Map<String, dynamic>.from(data)..remove('token');
+      // A payment must have its own ID; contractId is only its parent reference.
+      if (action == 'installmentAddPayment') {
+        final paymentId = (record['paymentId'] ?? record['PaymentID'] ?? record['id'] ?? record['ID'] ?? '').toString().trim();
+        final id = paymentId.isNotEmpty ? paymentId : _db.collection('installment_payments').doc().id;
+        record['paymentId'] = id;
+        record['PaymentID'] = id;
+        record['id'] = id;
+        record['contractId'] = (record['contractId'] ?? record['ContractID'] ?? '').toString();
+        record['ContractID'] = record['contractId'];
+        record['amount'] = record['amount'] ?? record['Amount'];
+        record['Amount'] = record['amount'];
+        record['paymentDate'] = record['paymentDate'] ?? record['PaymentDate'] ?? record['date'] ?? record['Date'];
+        record['PaymentDate'] = record['paymentDate'];
+        record['note'] = record['note'] ?? record['Note'] ?? '';
+        record['Note'] = record['note'];
+      }
       record['updatedBy'] = uid;
       record['updatedAt'] = FieldValue.serverTimestamp();
-      final id = _id(record);
+      final id = action == 'installmentAddPayment' ? record['paymentId'].toString() : _id(record);
       const legacyRoutes = {'installment_contracts':'legacy_installment_data_contracts','installment_payments':'legacy_installment_data_payments','installment_expenses':'legacy_installment_data_expenses','installment_products':'legacy_installment_data_products'};
       final idFields = <String>[route[1], 'ContractID', 'PaymentID', 'ProductID', 'ExpenseID', 'id', 'ID'];
       final existing = await _findRecord(route[0], idFields, id, legacyCollection: legacyRoutes[route[0]]);
