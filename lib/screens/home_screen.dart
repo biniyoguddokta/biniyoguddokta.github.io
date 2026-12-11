@@ -589,8 +589,8 @@ class HomeContentState extends State<HomeContent> {
           installmentNetProfit = grossProfit - installmentExpenses;
         }
         final localNetLoss = LossProjectService.netLoss(lossRows);
-        // আগের নিট মুনাফার হিসাব বজায় রেখে প্রকৃত আদায়ের অর্থও মোট সম্পদে অন্তর্ভুক্ত।
-        tempTotalAssets += installmentCollected + installmentNetProfit - localNetLoss;
+        // কিস্তির প্রকৃত আদায় মোট সম্পদে যোগ হবে; কিস্তি ব্যবসার নিট মুনাফা বাদ যাবে।
+        tempTotalAssets += installmentCollected - installmentNetProfit - localNetLoss;
 
         int tempPendingCount = 0;
 
