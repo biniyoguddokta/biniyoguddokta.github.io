@@ -39,18 +39,19 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
       if (raw is! Map || raw['error'] != null) {
         throw Exception(raw is Map ? (raw['message'] ?? raw['error'] ?? 'Backend থেকে তথ্য পাওয়া যায়নি') : 'Backend response invalid');
       }
-      final contracts = (raw['contracts'] as List? ?? []).map((e) => Map<String,dynamic>.from(e as Map)).map((c) {
-        final id = (c['ContractID'] ?? '').toString();
-        final payments = (raw['payments'] as List? ?? []).where((p) => (p as Map)['ContractID'].toString() == id).map((p) {
-          final x = Map<String,dynamic>.from(p as Map);
-          return {'id': x['PaymentID'], 'amount': x['Amount'], 'date': x['PaymentDate'], 'note': x['Note'] ?? '', 'monthNo': x['MonthNo'] ?? ''};
+      final paymentRows = (raw['payments'] as List? ?? []).whereType<Map>().map((p) => Map<String,dynamic>.from(p)).toList();
+      dynamic pick(Map row, List<String> keys) { for (final key in keys) { final value = row[key]; if (value != null && value.toString().trim().isNotEmpty) return value; } return null; }
+      final contracts = (raw['contracts'] as List? ?? []).whereType<Map>().map((e) => Map<String,dynamic>.from(e)).map((c) {
+        final id = (pick(c, ['contractId','ContractID','id','ID','_docId']) ?? '').toString();
+        final payments = paymentRows.where((p) => (pick(p, ['contractId','ContractID']) ?? '').toString() == id).map((x) {
+          return {'id': pick(x, ['paymentId','PaymentID','id','ID','_docId']), 'amount': pick(x, ['amount','Amount']) ?? 0, 'date': pick(x, ['paymentDate','PaymentDate','date','Date']), 'note': pick(x, ['note','Note']) ?? '', 'monthNo': pick(x, ['monthNo','MonthNo']) ?? ''};
         }).toList();
         return <String,dynamic>{
-          'id': id, 'memberId': c['MemberID'], 'productId': c['ProductID'], 'memberType': c['MemberType'] ?? 'external',
-          'memberName': c['MemberName'], 'memberPhone': c['MemberPhone'], 'address': c['Address'],
-          'guarantorName': c['GuarantorName'], 'guarantorPhone': c['GuarantorPhone'], 'productName': c['ProductName'],
-          'months': c['Months'], 'costPrice': c['CostPrice'], 'salePrice': c['SalePrice'], 'downPayment': c['DownPayment'],
-          'startDate': c['StartDate'], 'status': c['Status'], 'note': c['Note'] ?? '', 'payments': payments,
+          'id': id, 'memberId': pick(c, ['memberId','MemberID']), 'productId': pick(c, ['productId','ProductID']), 'memberType': pick(c, ['memberType','MemberType']) ?? 'external',
+          'memberName': pick(c, ['memberName','MemberName']), 'memberPhone': pick(c, ['memberPhone','MemberPhone']), 'address': pick(c, ['address','Address']),
+          'guarantorName': pick(c, ['guarantorName','GuarantorName']), 'guarantorPhone': pick(c, ['guarantorPhone','GuarantorPhone']), 'productName': pick(c, ['productName','ProductName']),
+          'months': pick(c, ['months','Months']), 'costPrice': pick(c, ['costPrice','CostPrice']), 'salePrice': pick(c, ['salePrice','SalePrice']), 'downPayment': pick(c, ['downPayment','DownPayment']),
+          'startDate': pick(c, ['startDate','StartDate']), 'status': pick(c, ['status','Status']), 'note': pick(c, ['note','Note']) ?? '', 'payments': payments,
         };
       }).toList();
       if (!mounted) return;
@@ -78,14 +79,19 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
   int _months(Map<String, dynamic> c) => (_n(c['months'])).toInt();
   num _monthly(Map<String, dynamic> c) => _months(c) == 0 ? 0 : (_sale(c) - _n(c['downPayment'])) / _months(c);
   bool _isComplete(Map<String, dynamic> c) => _balance(c) <= 0;
+  int _elapsedInstallments(Map<String, dynamic> c) {
+    if (_months(c) <= 0) return 0;
+    final start = _date(c['startDate']); final now = DateTime.now();
+    final elapsed = (now.year - start.year) * 12 + now.month - start.month + 1;
+    return elapsed.clamp(0, _months(c)).toInt();
+  }
+  num _scheduledDue(Map<String, dynamic> c) => _monthly(c) * _elapsedInstallments(c);
+  num _currentArrear(Map<String, dynamic> c) => (_scheduledDue(c) - _paid(c)).clamp(0, _balance(c));
+  num _advanceCredit(Map<String, dynamic> c) => (_paid(c) - _scheduledDue(c)).clamp(0, _balance(c));
   int _overdue(Map<String, dynamic> c) {
-    if (_isComplete(c)) return 0;
-    final start = _date(c['startDate']);
-    final now = DateTime.now();
-    final due = (now.year - start.year) * 12 + now.month - start.month + 1;
-    final shouldHavePaid = due.clamp(0, _months(c));
-    final paidInstallments = _paid(c) / (_monthly(c) == 0 ? 1 : _monthly(c));
-    return (shouldHavePaid - paidInstallments.floor()).clamp(0, _months(c)).toInt();
+    if (_isComplete(c) || _monthly(c) <= 0) return 0;
+    final arrear = _currentArrear(c);
+    return (arrear / _monthly(c)).ceil().clamp(0, _months(c)).toInt();
   }
 
   Future<void> _openContractForm({Map<String, dynamic>? existing}) async {
@@ -135,7 +141,7 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
     final value = _n(amount.text);
     if (ok != true || value <= 0) return;
     if (value > _balance(contract)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('বকেয়ার চেয়ে বেশি টাকা গ্রহণ করা যাবে না।')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('চুক্তির অবশিষ্ট বকেয়ার চেয়ে বেশি টাকা গ্রহণ করা যাবে না।')));
       return;
     }
     final response = await ApiService.addInstallmentPayment({
@@ -266,8 +272,9 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
       return Container(margin: const EdgeInsets.fromLTRB(16, 8, 16, 4), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: _overdue(c) > 0 ? const Color(0xFFFFD0C8) : Colors.white), boxShadow: [BoxShadow(color: Colors.black.withOpacity(.035), blurRadius: 12, offset: const Offset(0, 4))]), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [CircleAvatar(backgroundColor: const Color(0xFFF0E6C9), foregroundColor: navy, child: Text((c['memberName'] ?? 'স').toString().characters.first)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(c['memberName'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), Text('${c['productName']} • ${c['months']} মাস', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))])), _statusChip(complete ? 'সম্পন্ন' : _overdue(c) > 0 ? '${_overdue(c)} মাস বকেয়া' : 'নিয়মিত', complete ? Colors.blue : _overdue(c) > 0 ? Colors.red : Colors.green)]),
         const SizedBox(height: 15), ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: progress, minHeight: 8, backgroundColor: const Color(0xFFECEFF2), color: _overdue(c) > 0 ? Colors.red : gold)),
-        const SizedBox(height: 8), Row(children: [Expanded(child: Text('${(progress * 100).round()}% আদায়', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))), Text('বাকি ${_m(bal)}', style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 12))]),
+        const SizedBox(height: 8), Row(children: [Expanded(child: Text('${(progress * 100).round()}% আদায়', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))), Text('মোট বাকি ${_m(bal)}', style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 12))]),
         const SizedBox(height: 10), Wrap(spacing: 12, runSpacing: 5, children: [Text('জামিনদার: ${c['guarantorName']}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('কিস্তি: ${_m(_monthly(c))}/মাস', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('মুনাফা: ${_m(_profit(c))}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey))]),
+        const SizedBox(height: 8), Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9), decoration: BoxDecoration(color: const Color(0xFFF3F7F4), borderRadius: BorderRadius.circular(10)), child: Text(_advanceCredit(c) > 0 ? 'আগাম জমা: ${_m(_advanceCredit(c))} • পরবর্তী মাসের কিস্তিতে সমন্বয় হবে' : 'এ পর্যন্ত নির্ধারিত পাওনা: ${_m(_currentArrear(c))}', style: const TextStyle(fontSize: 12, color: Color(0xFF17633D), fontWeight: FontWeight.w600))),
         const Divider(height: 20), Row(children: [Expanded(child: Text('আদায় ${_m(down + paid)} / ${_m(total)}', style: const TextStyle(fontWeight: FontWeight.bold, color: navy, fontSize: 12))), if (_isAdmin && !complete) TextButton.icon(onPressed: () => _addPayment(c), icon: const Icon(Icons.payments_outlined, size: 17), label: const Text('কিস্তি আদায়')),
           if (_isAdmin) PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') _openContractForm(existing: c); if (v == 'delete') _deleteContract(c); if (v == 'history') _showHistory(c); }, itemBuilder: (_) => const [PopupMenuItem(value: 'history', child: Text('আদায়ের ইতিহাস')), PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')), PopupMenuItem(value: 'delete', child: Text('ডিলেট'))]) else IconButton(onPressed: () => _showHistory(c), icon: const Icon(Icons.history))])
       ]));
