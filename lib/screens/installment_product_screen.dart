@@ -88,16 +88,67 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
   num _balance(Map<String, dynamic> c) => (_sale(c) - _n(c['downPayment']) - _paid(c)).clamp(0, double.infinity);
   num _profit(Map<String, dynamic> c) => _sale(c) - _n(c['costPrice']);
   int _months(Map<String, dynamic> c) => (_n(c['months'])).toInt();
-  num _monthly(Map<String, dynamic> c) => _months(c) == 0 ? 0 : (_sale(c) - _n(c['downPayment'])) / _months(c);
+
+  // চুক্তি শুরুর তারিখ থেকে পূর্ণ মাস পার হলেই কেবল কিস্তি due হবে।
+  // মাসের শেষ দিনে শুরু হলে পরের মাসের শেষ দিনকে এক মাস পূর্ণ ধরা হবে
+  // (যেমন ৩১ জানুয়ারি থেকে ২৮ ফেব্রুয়ারি)।
+  int _elapsedMonths(Map<String, dynamic> c) {
+    final start = DateTime.tryParse(c['startDate']?.toString() ?? '');
+    if (start == null) return 0;
+
+    final now = DateTime.now();
+    var elapsed = (now.year - start.year) * 12 + now.month - start.month;
+    if (elapsed <= 0) return 0;
+
+    final anniversaryMonth = DateTime(start.year, start.month + elapsed, 1);
+    final lastDay = DateTime(
+      anniversaryMonth.year,
+      anniversaryMonth.month + 1,
+      0,
+    ).day;
+    final anniversaryDay = start.day.clamp(1, lastDay).toInt();
+    final anniversary = DateTime(
+      anniversaryMonth.year,
+      anniversaryMonth.month,
+      anniversaryDay,
+    );
+
+    if (now.isBefore(anniversary)) elapsed--;
+    return elapsed.clamp(0, _months(c)).toInt();
+  }
+
+  int _remainingMonths(Map<String, dynamic> c) {
+    final totalMonths = _months(c);
+    if (totalMonths <= 0) return 0;
+    return (totalMonths - _elapsedMonths(c)).clamp(0, totalMonths).toInt();
+  }
+
+  // বর্তমান বকেয়া টাকা কেবল অবশিষ্ট কিস্তির মাসগুলোতে ভাগ হবে;
+  // মেয়াদ শেষ হলেও বকেয়া থাকলে পুরো বকেয়া এক মাসের পাওনা দেখাবে।
+  num _monthly(Map<String, dynamic> c) {
+    final balance = _balance(c);
+    if (balance <= 0) return 0;
+    final remaining = _remainingMonths(c);
+    return balance / (remaining > 0 ? remaining : 1);
+  }
+
+  // বকেয়া মাসের সংখ্যা নির্ণয়ে মূল চুক্তির নির্ধারিত কিস্তি ব্যবহার করতে হবে,
+  // বর্তমান বকেয়া ভাগ করে পাওয়া পরিবর্তনশীল মাসিক অঙ্ক নয়।
+  num _originalMonthly(Map<String, dynamic> c) =>
+      _months(c) <= 0 ? 0 : (_sale(c) - _n(c['downPayment'])) / _months(c);
+
   bool _isComplete(Map<String, dynamic> c) => _balance(c) <= 0;
   int _overdue(Map<String, dynamic> c) {
     if (_isComplete(c)) return 0;
-    final start = _date(c['startDate']);
-    final now = DateTime.now();
-    final due = (now.year - start.year) * 12 + now.month - start.month + 1;
-    final shouldHavePaid = due.clamp(0, _months(c));
-    final paidInstallments = _paid(c) / (_monthly(c) == 0 ? 1 : _monthly(c));
-    return (shouldHavePaid - paidInstallments.floor()).clamp(0, _months(c)).toInt();
+
+    // চলতি মাস শুরু হলেই বকেয়া ধরা হবে না; পূর্ণ মাস শেষ হওয়ার পরই কিস্তি due হবে।
+    final dueInstallments = _elapsedMonths(c);
+    final originalMonthly = _originalMonthly(c);
+    if (dueInstallments <= 0 || originalMonthly <= 0) return 0;
+
+    // আদায়কৃত টাকার মধ্যে যতটি পূর্ণ মাসিক কিস্তি সমপরিমাণ আছে, তা বাদ যাবে।
+    final paidInstallments = (_paid(c) / originalMonthly + 0.0000001).floor();
+    return (dueInstallments - paidInstallments).clamp(0, _months(c)).toInt();
   }
 
   Future<void> _openContractForm({Map<String, dynamic>? existing}) async {
@@ -279,7 +330,7 @@ class _InstallmentProductScreenState extends State<InstallmentProductScreen> {
         Row(children: [CircleAvatar(backgroundColor: const Color(0xFFF0E6C9), foregroundColor: navy, child: Text((c['memberName'] ?? 'স').toString().characters.first)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(c['memberName'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), Text('${c['productName']} • ${c['months']} মাস', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))])), _statusChip(complete ? 'সম্পন্ন' : _overdue(c) > 0 ? '${_overdue(c)} মাস বকেয়া' : 'নিয়মিত', complete ? Colors.blue : _overdue(c) > 0 ? Colors.red : Colors.green)]),
         const SizedBox(height: 15), ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: progress, minHeight: 8, backgroundColor: const Color(0xFFECEFF2), color: _overdue(c) > 0 ? Colors.red : gold)),
         const SizedBox(height: 8), Row(children: [Expanded(child: Text('${(progress * 100).round()}% আদায়', style: const TextStyle(color: Colors.blueGrey, fontSize: 12))), Text('বাকি ${_m(bal)}', style: const TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 12))]),
-        const SizedBox(height: 10), Wrap(spacing: 12, runSpacing: 5, children: [Text('জামিনদার: ${c['guarantorName']}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('কিস্তি: ${_m(_monthly(c))}/মাস', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('মুনাফা: ${_m(_profit(c))}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey))]),
+        const SizedBox(height: 10), Wrap(spacing: 12, runSpacing: 5, children: [Text('জামিনদার: ${c['guarantorName']}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('বর্তমান মাসিক পাওনা: ${_m(_monthly(c))} (${_remainingMonths(c)} মাস বাকি)', style: const TextStyle(fontSize: 11, color: Colors.blueGrey)), Text('মুনাফা: ${_m(_profit(c))}', style: const TextStyle(fontSize: 11, color: Colors.blueGrey))]),
         const Divider(height: 20), Row(children: [Expanded(child: Text('আদায় ${_m(down + paid)} / ${_m(total)}', style: const TextStyle(fontWeight: FontWeight.bold, color: navy, fontSize: 12))), if (_isAdmin && !complete) TextButton.icon(onPressed: () => _addPayment(c), icon: const Icon(Icons.payments_outlined, size: 17), label: const Text('কিস্তি আদায়')),
           if (_isAdmin) PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') _openContractForm(existing: c); if (v == 'delete') _deleteContract(c); if (v == 'history') _showHistory(c); }, itemBuilder: (_) => const [PopupMenuItem(value: 'history', child: Text('আদায়ের ইতিহাস')), PopupMenuItem(value: 'edit', child: Text('সম্পাদনা')), PopupMenuItem(value: 'delete', child: Text('ডিলেট'))]) else IconButton(onPressed: () => _showHistory(c), icon: const Icon(Icons.history))])
       ]));
