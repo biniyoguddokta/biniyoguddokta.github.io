@@ -57,6 +57,9 @@ class FirestoreBackendService {
     for (final name in [collection, legacyCollection ?? 'legacy_$collection']) {
       final snapshot = await _db.collection(name).limit(2000).get();
       for (final doc in snapshot.docs) {
+        // Firestore document ID is also a valid record identifier. Older
+        // records may not contain PaymentID/id inside their data map.
+        if (doc.id == value) return doc.reference;
         for (final field in fields) {
           if ((doc.data()[field] ?? '').toString() == value) return doc.reference;
         }
@@ -353,25 +356,9 @@ class FirestoreBackendService {
     if (routes.containsKey(action)) {
       final route = routes[action]!;
       final record = Map<String, dynamic>.from(data)..remove('token');
-      // A payment must have its own ID; contractId is only its parent reference.
-      if (action == 'installmentAddPayment') {
-        final paymentId = (record['paymentId'] ?? record['PaymentID'] ?? record['id'] ?? record['ID'] ?? '').toString().trim();
-        final id = paymentId.isNotEmpty ? paymentId : _db.collection('installment_payments').doc().id;
-        record['paymentId'] = id;
-        record['PaymentID'] = id;
-        record['id'] = id;
-        record['contractId'] = (record['contractId'] ?? record['ContractID'] ?? '').toString();
-        record['ContractID'] = record['contractId'];
-        record['amount'] = record['amount'] ?? record['Amount'];
-        record['Amount'] = record['amount'];
-        record['paymentDate'] = record['paymentDate'] ?? record['PaymentDate'] ?? record['date'] ?? record['Date'];
-        record['PaymentDate'] = record['paymentDate'];
-        record['note'] = record['note'] ?? record['Note'] ?? '';
-        record['Note'] = record['note'];
-      }
       record['updatedBy'] = uid;
       record['updatedAt'] = FieldValue.serverTimestamp();
-      final id = action == 'installmentAddPayment' ? record['paymentId'].toString() : _id(record);
+      final id = _id(record);
       const legacyRoutes = {'installment_contracts':'legacy_installment_data_contracts','installment_payments':'legacy_installment_data_payments','installment_expenses':'legacy_installment_data_expenses','installment_products':'legacy_installment_data_products'};
       final idFields = <String>[route[1], 'ContractID', 'PaymentID', 'ProductID', 'ExpenseID', 'id', 'ID'];
       final existing = await _findRecord(route[0], idFields, id, legacyCollection: legacyRoutes[route[0]]);
@@ -384,8 +371,21 @@ class FirestoreBackendService {
       if (id.isEmpty) throw StateError('রেকর্ড ID পাওয়া যায়নি।');
       const legacyRoutes = {'installment_contracts':'legacy_installment_data_contracts','installment_payments':'legacy_installment_data_payments','installment_expenses':'legacy_installment_data_expenses','installment_products':'legacy_installment_data_products'};
       final idFields = <String>[route[1], 'ContractID', 'PaymentID', 'ProductID', 'ExpenseID', 'id', 'ID'];
-      final existing = await _findRecord(route[0], idFields, id, legacyCollection: legacyRoutes[route[0]]);
-      if (existing != null) await existing.delete();
+      // Delete matching documents from both canonical and imported legacy
+      // collections. Search by document ID as well as all historical ID fields.
+      var deleted = false;
+      for (final collectionName in [route[0], legacyRoutes[route[0]]!]) {
+        final snapshot = await _db.collection(collectionName).limit(2000).get();
+        for (final doc in snapshot.docs) {
+          final matches = doc.id == id || idFields.any((field) =>
+              (doc.data()[field] ?? '').toString() == id);
+          if (matches) {
+            await doc.reference.delete();
+            deleted = true;
+          }
+        }
+      }
+      if (!deleted) throw StateError('এই কিস্তির রেকর্ড পাওয়া যায়নি। তালিকা রিফ্রেশ করে আবার চেষ্টা করুন।');
       return {'status': 'success'};
     }
     throw StateError('Unsupported installment action: $action');
