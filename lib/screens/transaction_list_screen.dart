@@ -327,8 +327,10 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
+                // আগে এখানে সবসময় "জমা" লেখা থাকত; এখন widget.type অনুযায়ী
+                // (জমা/খরচ/আয়/বিনিয়োগ) সঠিক শব্দ দেখাবে।
                 Text(
-                  '${note.isEmpty ? 'জমা' : note} • ${_dateLabel(map['Date'])}',
+                  '${note.isEmpty ? widget.type : note} • ${_dateLabel(map['Date'])}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -352,8 +354,10 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 ),
               ),
               const SizedBox(height: 4),
+              // আগে এখানে সবসময় "জমা সম্পন্ন" লেখা থাকত — এখন widget.type
+              // অনুযায়ী "খরচ সম্পন্ন" / "আয় সম্পন্ন" / "বিনিয়োগ সম্পন্ন" দেখাবে।
               Text(
-                paid ? 'জমা সম্পন্ন' : 'অপেক্ষমাণ',
+                paid ? '${widget.type} সম্পন্ন' : 'অপেক্ষমাণ',
                 style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
@@ -410,8 +414,10 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
           ),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 5),
+            // আগে এখানে সবসময় "জমা সম্পন্ন" লেখা থাকত — এখন widget.type
+            // অনুযায়ী সঠিক শব্দ দেখাবে (যেমন "৩ / ৫টি খরচ সম্পন্ন")।
             child: Text(
-              '$completed / ${items.length}টি জমা সম্পন্ন',
+              '$completed / ${items.length}টি ${widget.type} সম্পন্ন',
               style: const TextStyle(
                 fontSize: 11,
                 color: _green,
@@ -432,8 +438,9 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 ),
               ),
               const SizedBox(height: 3),
+              // আগে এখানে সবসময় "টি জমা" লেখা থাকত — এখন widget.type অনুযায়ী।
               Text(
-                '${items.length}টি জমা',
+                '${items.length}টি ${widget.type}',
                 style: const TextStyle(color: Colors.black45, fontSize: 10),
               ),
             ],
@@ -474,18 +481,18 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
             : transactions.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(height: 180),
-                      Icon(
+                    children: [
+                      const SizedBox(height: 180),
+                      const Icon(
                         Icons.receipt_long_outlined,
                         size: 54,
                         color: Color(0xFF9AA8B8),
                       ),
-                      SizedBox(height: 12),
+                      const SizedBox(height: 12),
                       Center(
                         child: Text(
-                          'কোনো লেনদেন পাওয়া যায়নি!',
-                          style: TextStyle(fontSize: 15, color: Colors.grey),
+                          'কোনো ${widget.type} পাওয়া যায়নি!',
+                          style: const TextStyle(fontSize: 15, color: Colors.grey),
                         ),
                       ),
                     ],
@@ -498,10 +505,12 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                       const SizedBox(height: 22),
                       Row(
                         children: [
-                          const Expanded(
+                          // আগে এখানে সবসময় "মাসভিত্তিক জমার হিসাব" লেখা থাকত —
+                          // এখন widget.type অনুযায়ী (যেমন "মাসভিত্তিক খরচের হিসাব")।
+                          Expanded(
                             child: Text(
-                              'মাসভিত্তিক জমার হিসাব',
-                              style: TextStyle(
+                              'মাসভিত্তিক ${widget.type} এর হিসাব',
+                              style: const TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w900,
                                 color: _navy,
