@@ -34,6 +34,8 @@ import 'financial_management_screen.dart';
 import 'loss_project_screen.dart';
 import '../services/loss_project_service.dart';
 import '../services/stock_service.dart';
+import '../services/dealership_service.dart';
+import '../services/online_business_service.dart';
 import 'pledge_documents_screen.dart';
 // ১. Import যোগ করুন — অন্য screen import-এর পাশে:
 import 'stock_screen.dart';
@@ -371,6 +373,8 @@ class HomeContentState extends State<HomeContent> {
             return null;
           }
         })(),
+        DealershipService.loadAll().catchError((_) => <String, List<Map<String, dynamic>>>{}),
+        OnlineBusinessService.loadAll().catchError((_) => <String, List<Map<String, dynamic>>>{}),
       ]);
       final response = results[0];
       final membersRes = results[1];
@@ -378,6 +382,8 @@ class HomeContentState extends State<HomeContent> {
       final installmentRes = results[3];
       final lossRows = results[4] is List ? (results[4] as List).whereType<Map<String, dynamic>>().toList() : <Map<String, dynamic>>[];
       final stockData = results[5];
+      final dealershipData = results[6];
+      final onlineBusinessData = results[7];
 
       if (!mounted) return;
 
@@ -629,37 +635,66 @@ class HomeContentState extends State<HomeContent> {
           return sum + amount;
         });
 
-        // মোট আদায়ের খাতভিত্তিক সারাংশ: মুরাবাহা পেমেন্ট আলাদা,
-        // অন্যান্য মডিউলের Paid আয় কেন্দ্রীয় লেজার থেকে শ্রেণিবদ্ধ করা হয়।
+        double readCollectionAmount(dynamic value) =>
+            double.tryParse('${value ?? 0}'.replaceAll(',', '').trim()) ?? 0;
+
+        // প্রতিটি ব্যবসায়িক মডিউলের প্রকৃত আদায় তার নিজস্ব সংরক্ষিত paidAmount থেকে।
+        // paidAmount-এ প্রথম জমা ও পরবর্তী পেমেন্ট দুটোই অন্তর্ভুক্ত থাকে।
+        final stockCollected = stockData is StockData
+            ? stockData.transactions
+                .where((e) => e.type.trim().toLowerCase() == 'sale')
+                .fold<double>(0, (sum, e) => sum + e.paidAmount)
+            : 0.0;
+        final dealershipTrades = dealershipData is Map && dealershipData['transactions'] is List
+            ? dealershipData['transactions'] as List
+            : const <dynamic>[];
+        final dealershipCollected = dealershipTrades.where((e) {
+          if (e is! Map) return false;
+          final type = (e['type'] ?? '').toString().trim();
+          return type == 'বিক্রয়' || type == 'ক্রয় ফেরত';
+        }).fold<double>(0, (sum, e) =>
+            sum + readCollectionAmount((e as Map)['paidAmount']));
+
+        final onlineOrders = onlineBusinessData is Map && onlineBusinessData['orders'] is List
+            ? onlineBusinessData['orders'] as List
+            : const <dynamic>[];
+        final onlineCollected = onlineOrders.where((e) {
+          if (e is! Map) return false;
+          final type = (e['type'] ?? '').toString().trim();
+          return type == 'বিক্রয়' || type == 'ক্রয় ফেরত';
+        }).fold<double>(0, (sum, e) =>
+            sum + readCollectionAmount((e as Map)['paidAmount']));
+
         final collectionTotals = <String, double>{
           'মুরাবাহা পদ্ধতি': tempInstallmentCollected,
-          'স্টক ব্যবসা': 0,
-          'ডিলারশিপ': 0,
-          'অনলাইন ব্যবসা': 0,
+          'স্টক ব্যবসা': stockCollected,
+          'ডিলারশিপ': dealershipCollected,
+          'অনলাইন ব্যবসা': onlineCollected,
           'অন্যান্য আদায়': 0,
         };
+
+        // কেন্দ্রীয় লেজারের অন্যান্য Paid আয়; আলাদা মডিউলের আদায় পুনরায় গণনা নয়।
         if (response is List) {
           for (final row in response) {
             if (row is! Map) continue;
-            final status = (row['Status'] ?? 'Paid').toString().trim().toLowerCase();
+            final status = (row['Status'] ?? row['status'] ?? 'Paid')
+                .toString().trim().toLowerCase();
             if (status != 'paid' && status != 'পরিশোধিত') continue;
-            final type = (row['Type'] ?? row['type'] ?? '').toString().trim().toLowerCase();
+            final type = (row['Type'] ?? row['type'] ?? '')
+                .toString().trim().toLowerCase();
             if (!(type.contains('আয়') || type.contains('আয়') || type == 'income')) continue;
             final note = (row['Note'] ?? row['note'] ?? '').toString().toLowerCase();
             final source = (row['Source'] ?? row['source'] ?? '').toString().toLowerCase();
-            // কিস্তির পেমেন্ট আলাদা payments তালিকা থেকে এসেছে, তাই ডাবল কাউন্ট নয়।
-            if (note.contains('মুরাবাহা') || note.contains('কিস্তি') || source.contains('installment')) continue;
-            final amount = double.tryParse('${row['Amount'] ?? row['amount'] ?? 0}'.replaceAll(',', '').trim()) ?? 0;
-            if (amount <= 0) continue;
-            String category = 'অন্যান্য আদায়';
-            if (source.contains('stock') || note.contains('স্টক')) {
-              category = 'স্টক ব্যবসা';
-            } else if (source.contains('dealership') || note.contains('ডিলারশিপ')) {
-              category = 'ডিলারশিপ';
-            } else if (source.contains('online_business') || note.contains('অনলাইন ব্যবসা')) {
-              category = 'অনলাইন ব্যবসা';
+            if (note.contains('মুরাবাহা') || note.contains('কিস্তি') ||
+                source.contains('installment') || source.contains('stock') ||
+                source.contains('dealership') || source.contains('online_business') ||
+                note.contains('স্টক') || note.contains('ডিলারশিপ') ||
+                note.contains('অনলাইন ব্যবসা')) continue;
+            final amount = readCollectionAmount(row['Amount'] ?? row['amount']);
+            if (amount > 0) {
+              collectionTotals['অন্যান্য আদায়'] =
+                  (collectionTotals['অন্যান্য আদায়'] ?? 0) + amount;
             }
-            collectionTotals[category] = (collectionTotals[category] ?? 0) + amount;
           }
         }
         final tempCollectionItems = <CollectionItem>[
@@ -684,7 +719,7 @@ class HomeContentState extends State<HomeContent> {
         final tempTotalCollection = tempCollectionItems.fold<double>(0, (sum, item) => sum + item.amount);
 
         // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + কিস্তিতে পণ্য থেকে আদায়।
-        final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempInstallmentCollected;
+        final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempTotalCollection;
 
         setState(() {
           cashInHand = tempCashInHand;
