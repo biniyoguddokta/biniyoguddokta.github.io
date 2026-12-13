@@ -451,8 +451,21 @@ class HomeContentState extends State<HomeContent> {
       });
       recentInvestments = combinedInvestments.take(3).toList();
 
-      // মোট বিনিয়োগ = প্রজেক্ট + কিস্তিতে পণ্য + স্টক ক্রয়ের বিনিয়োগ।
+      // হোম স্ক্রিনের মোট বিনিয়োগে শুধু চলমান প্রজেক্ট ও কিস্তির মূলধন গণনা হবে।
+      // সম্পন্ন/বাতিল প্রজেক্ট বিনিয়োগ পেজের ইতিহাসে থাকবে, কিন্তু এখানে যোগ হবে না।
+      // স্টক ক্রয়ের আগের হিসাব অপরিবর্তিত রাখা হয়েছে।
       final tempTotalInvestment = combinedInvestments.fold<double>(0, (sum, item) {
+        final sourceKind = (item['_sourceKind'] ?? '').toString();
+        final status = (item['Status'] ?? '').toString().trim().toLowerCase();
+        final isActiveInvestment = status == 'সক্রিয়' || status == 'সক্রিয়' || status == 'চলমান';
+        final isCancelled = status == 'বাতিল' || status == 'cancelled' || status == 'canceled';
+
+        if (sourceKind == 'project' || sourceKind == 'installment') {
+          if (!isActiveInvestment) return sum;
+        } else if (sourceKind == 'stock' && isCancelled) {
+          return sum;
+        }
+
         final amount = double.tryParse(
           '${item['InvestAmount'] ?? 0}'.replaceAll(',', ''),
         ) ?? 0;
@@ -533,64 +546,26 @@ class HomeContentState extends State<HomeContent> {
           }
         }
 
-        // কিস্তিতে পণ্যের প্রকৃত আদায় (ডাউনপেমেন্ট + সব কিস্তি) মোট সম্পদে যোগ হবে।
-        // Firestore-এর নতুন lowercase এবং পুরোনো migrated uppercase—দুই ধরনের field সমর্থিত।
-        double installmentCollected = 0;
+        // কিস্তিতে পণ্যের সম্ভাব্য নিট মুনাফা (মোট মুনাফা - ব্যবসায়িক ব্যয়)
+        // এবং লোকাল Loss Project-এর নিট ক্ষতি মোট সম্পদে একবারই সমন্বয় হবে।
         double installmentNetProfit = 0;
         if (installmentRes is Map && installmentRes['error'] == null) {
           final contracts = (installmentRes['contracts'] as List? ?? []);
-          final payments = (installmentRes['payments'] as List? ?? []);
           final expenses = (installmentRes['expenses'] as List? ?? []);
-
-          double readAmount(Map item, List<String> keys) {
-            for (final key in keys) {
-              final value = item[key];
-              if (value != null) {
-                return double.tryParse(value.toString().replaceAll(',', '').trim()) ?? 0;
-              }
-            }
-            return 0;
-          }
-
-          String readId(Map item, List<String> keys) {
-            for (final key in keys) {
-              final value = item[key];
-              if (value != null && value.toString().trim().isNotEmpty) {
-                return value.toString().trim();
-              }
-            }
-            return '';
-          }
-
-          double grossProfit = 0;
-          for (final rawContract in contracts) {
-            if (rawContract is! Map) continue;
-            final contract = Map<String, dynamic>.from(rawContract);
-            final contractId = readId(contract, ['ContractID', 'contractId', 'id', 'ID']);
-            final downPayment = readAmount(contract, ['DownPayment', 'downPayment']);
-            final contractPayments = payments.where((rawPayment) {
-              if (rawPayment is! Map) return false;
-              return readId(rawPayment, ['ContractID', 'contractId']) == contractId;
-            });
-            final paidForContract = contractPayments.fold<double>(0, (sum, rawPayment) {
-              if (rawPayment is! Map) return sum;
-              return sum + readAmount(Map<String, dynamic>.from(rawPayment), ['Amount', 'amount']);
-            });
-
-            installmentCollected += downPayment + paidForContract;
-            grossProfit += readAmount(contract, ['SalePrice', 'salePrice']) -
-                readAmount(contract, ['CostPrice', 'costPrice']);
-          }
-
-          final installmentExpenses = expenses.fold<double>(0, (sum, rawExpense) {
-            if (rawExpense is! Map) return sum;
-            return sum + readAmount(Map<String, dynamic>.from(rawExpense), ['Amount', 'amount']);
+          final grossProfit = contracts.fold<double>(0, (sum, item) {
+            if (item is! Map) return sum;
+            final sale = double.tryParse((item['SalePrice'] ?? '0').toString().replaceAll(',', '')) ?? 0;
+            final cost = double.tryParse((item['CostPrice'] ?? '0').toString().replaceAll(',', '')) ?? 0;
+            return sum + sale - cost;
+          });
+          final installmentExpenses = expenses.fold<double>(0, (sum, item) {
+            if (item is! Map) return sum;
+            return sum + (double.tryParse((item['Amount'] ?? '0').toString().replaceAll(',', '')) ?? 0);
           });
           installmentNetProfit = grossProfit - installmentExpenses;
         }
         final localNetLoss = LossProjectService.netLoss(lossRows);
-        // কিস্তির প্রকৃত আদায় মোট সম্পদে যোগ হবে; কিস্তি ব্যবসার নিট মুনাফা বাদ যাবে।
-        tempTotalAssets += installmentCollected - installmentNetProfit - localNetLoss;
+        tempTotalAssets += installmentNetProfit - localNetLoss;
 
         int tempPendingCount = 0;
 
