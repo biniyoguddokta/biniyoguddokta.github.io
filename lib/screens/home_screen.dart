@@ -484,13 +484,16 @@ class HomeContentState extends State<HomeContent> {
         return sum + amount;
       });
 
-      if (response is List) {
+      // Transaction API ব্যর্থ হলেও অন্য মডিউলগুলোর আদায় হিসাব চলবে।
+      // API response List না হলে মূল লেজার খালি ধরা হবে; dashboard বন্ধ হবে না।
+      final responseRows = response is List ? response : <dynamic>[];
+      {
         double tempTodayDeposit = 0.0;
         double tempTodayExpense = 0.0;
         double tempMonthCollection = 0.0;
 
         // শুধু Paid লেনদেন গণনা হবে
-        int tempTotalTx = response.where((tx) {
+        int tempTotalTx = responseRows.where((tx) {
           String status =
               tx['Status']?.toString().trim() ?? 'Paid';
           return status == 'Paid';
@@ -512,7 +515,7 @@ class HomeContentState extends State<HomeContent> {
 
         List<String> membersWhoPaid = [];
 
-        for (var tx in response) {
+        for (var tx in responseRows) {
           String type = tx['Type'].toString().trim();
 
           double amount =
@@ -605,7 +608,7 @@ class HomeContentState extends State<HomeContent> {
 
         // 🔥 এখানে আপনার দেওয়া নতুন কোডটি বসানো হয়েছে 🔥
         // শুধুমাত্র Paid (সফল) লেনদেনগুলো ফিল্টার করে সাম্প্রতিক লেনদেন দেখানো হবে
-        List<dynamic> paidTransactions = response.where((tx) {
+        List<dynamic> paidTransactions = responseRows.where((tx) {
           String status = tx['Status']?.toString().trim() ?? 'Paid';
           return status == 'Paid';
         }).toList();
@@ -674,8 +677,8 @@ class HomeContentState extends State<HomeContent> {
         };
 
         // কেন্দ্রীয় লেজারের অন্যান্য Paid আয়; আলাদা মডিউলের আদায় পুনরায় গণনা নয়।
-        if (response is List) {
-          for (final row in response) {
+        {
+          for (final row in responseRows) {
             if (row is! Map) continue;
             final status = (row['Status'] ?? row['status'] ?? 'Paid')
                 .toString().trim().toLowerCase();
@@ -718,7 +721,7 @@ class HomeContentState extends State<HomeContent> {
         ];
         final tempTotalCollection = tempCollectionItems.fold<double>(0, (sum, item) => sum + item.amount);
 
-        // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + কিস্তিতে পণ্য থেকে আদায়।
+        // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + সব মডিউলের মোট আদায়।
         final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempTotalCollection;
 
         setState(() {
@@ -739,8 +742,6 @@ class HomeContentState extends State<HomeContent> {
           totalAssets = tempTotalSavings;
           _isLoadingStats = false;
         });
-      } else {
-        setState(() => _isLoadingStats = false);
       }
     } catch (e) {
       if (mounted) {
