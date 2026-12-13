@@ -204,6 +204,10 @@ class HomeContentState extends State<HomeContent> {
   bool _isBalanceVisible = false;
 
   double totalAssets = 0.0;
+  double totalSavings = 0.0;
+  double totalDepositAmount = 0.0;
+  double totalExpenseAmount = 0.0;
+  double totalIncomeAmount = 0.0;
 
   Timer? _balanceTimer;
 
@@ -487,6 +491,10 @@ class HomeContentState extends State<HomeContent> {
         List<dynamic> tempRecent = [];
 
         double tempTotalAssets = 0.0;
+        double tempTotalSavings = 0.0;
+        double tempTotalDepositAmount = 0.0;
+        double tempTotalExpenseAmount = 0.0;
+        double tempTotalIncomeAmount = 0.0;
 
         String todayDate =
             DateFormat('yyyy-MM-dd').format(DateTime.now());
@@ -500,7 +508,7 @@ class HomeContentState extends State<HomeContent> {
           String type = tx['Type'].toString().trim();
 
           double amount =
-              double.tryParse(tx['Amount'].toString()) ?? 0.0;
+              double.tryParse(tx['Amount'].toString().replaceAll(',', '').trim()) ?? 0.0;
 
           String fullDateStr =
               tx['Date'].toString().trim();
@@ -516,13 +524,18 @@ class HomeContentState extends State<HomeContent> {
           String txMemberName =
               tx['MemberName'].toString().trim().toLowerCase();
 
-          if (status == 'Paid') {
-            if (type == 'জমা' ||
-                type == 'আয়' ||
-                type == 'বিলম্ব ফী') {
+          final isPaid = status.toLowerCase() == 'paid' || status == 'পরিশোধিত';
+          if (isPaid) {
+            if (type == 'জমা') {
+              tempTotalSavings += amount;
+              tempTotalDepositAmount += amount;
+            }
+            if (type == 'খরচ') tempTotalExpenseAmount += amount;
+            if (type == 'আয়') tempTotalIncomeAmount += amount;
+
+            if (type == 'জমা' || type == 'আয়' || type == 'বিলম্ব ফী') {
               tempTotalAssets += amount;
-            } else if (type == 'বিনিয়োগ' ||
-                type == 'খরচ') {
+            } else if (type == 'বিনিয়োগ' || type == 'খরচ') {
               tempTotalAssets -= amount;
             }
           }
@@ -601,19 +614,36 @@ class HomeContentState extends State<HomeContent> {
         tempRecent = paidTransactions.take(100).toList();
         // 🔥 সাম্প্রতিক লেনদেনের ডেটা প্রস্তুত 🔥
 
-        // হাতে নগদ = মোট সম্পদ - মোট বর্তমান বিনিয়োগ।
-        final tempCashInHand = tempTotalAssets - tempTotalInvestment;
+        // কিস্তিতে পণ্য থেকে বাস্তবে আদায় হওয়া টাকা অবশিষ্ট সঞ্চয়ে যোগ হবে।
+        // Down payment নয়; শুধু payment history-তে থাকা আদায় গণনা হবে।
+        final installmentPayments = installmentRes is Map && installmentRes['payments'] is List
+            ? installmentRes['payments'] as List
+            : const <dynamic>[];
+        final tempInstallmentCollected = installmentPayments.fold<double>(0, (sum, item) {
+          if (item is! Map) return sum;
+          final amount = double.tryParse(
+                '${item['Amount'] ?? 0}'.replaceAll(',', '').trim(),
+              ) ?? 0;
+          return sum + amount;
+        });
+
+        // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + কিস্তিতে পণ্য থেকে আদায়।
+        final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempInstallmentCollected;
 
         setState(() {
           cashInHand = tempCashInHand;
           totalInvestment = tempTotalInvestment;
+          totalSavings = tempTotalSavings;
+          totalDepositAmount = tempTotalDepositAmount;
+          totalExpenseAmount = tempTotalExpenseAmount;
+          totalIncomeAmount = tempTotalIncomeAmount;
           todayDeposit = tempTodayDeposit;
           todayExpense = tempTodayExpense;
           thisMonthCollection = tempMonthCollection;
           totalTransactions = tempTotalTx;
           pendingMembersCount = tempPendingCount;
           recentTransactions = tempRecent;
-          totalAssets = tempTotalAssets;
+          totalAssets = tempTotalSavings;
           _isLoadingStats = false;
         });
       } else {
@@ -629,225 +659,64 @@ class HomeContentState extends State<HomeContent> {
   }
 
   Widget _buildRecentInvestments(bool isDark) {
-    final titleColor = isDark ? Colors.white : const Color(0xFF252642);
-    final muted = isDark ? Colors.white60 : Colors.black54;
-    final card = isDark ? const Color(0xFF1E1E2B) : Colors.white;
+    if (_isLoadingStats && recentInvestments.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 15),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: isDark ? Colors.white12 : const Color(0xFFE8E7F3),
+    if (recentInvestments.isEmpty) {
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 15),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E1E2B) : const Color(0xFFF6F8FC),
+          borderRadius: BorderRadius.circular(24),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? .08 : .035),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+        child: Text(
+          'এখনো কোনো বিনিয়োগের তথ্য পাওয়া যায়নি',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: isDark ? Colors.white60 : const Color(0xFF5B6577),
+            fontSize: 13,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF5146A5).withOpacity(.11),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: const Icon(
-                  Icons.trending_up_rounded,
-                  color: Color(0xFF5146A5),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'সাম্প্রতিক বিনিয়োগ',
-                      style: TextStyle(
-                        color: titleColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      'সর্বশেষ যুক্ত হওয়া প্রজেক্ট',
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => InvestmentScreen(userRole: userRole),
-                  ),
-                ),
-                child: const Text('সব দেখুন'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_isLoadingStats && recentInvestments.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(18),
-              child: Center(
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else if (recentInvestments.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 15),
-              child: Text(
-                'এখনো কোনো বিনিয়োগের তথ্য পাওয়া যায়নি',
-                style: TextStyle(color: muted, fontSize: 13),
-              ),
-            )
-          else
-            ...recentInvestments.map((investment) {
-              final project =
-                  (investment['ProjectName'] ?? 'নাম উল্লেখ নেই').toString();
-              final sector = (investment['Sector'] ?? '').toString();
-              final sourceKind = (investment['_sourceKind'] ?? 'project').toString();
-              final sourceLabel = sourceKind == 'stock'
-                  ? 'স্টক বিনিয়োগ'
-                  : sourceKind == 'installment'
-                      ? 'কিস্তিতে পণ্য'
-                      : 'বিনিয়োগ';
-              final sourceIcon = sourceKind == 'stock'
-                  ? Icons.inventory_2_rounded
-                  : sourceKind == 'installment'
-                      ? Icons.shopping_bag_rounded
-                      : Icons.business_center_rounded;
-              final amount = double.tryParse(
-                    '${investment['InvestAmount'] ?? 0}'.replaceAll(',', ''),
-                  ) ??
-                  0;
-              final status = (investment['Status'] ?? 'অজানা').toString();
-              final active = status == 'সক্রিয়' || status == 'চলমান';
+        ),
+      );
+    }
 
-              return Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: 9),
-                padding: const EdgeInsets.all(13),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.white.withOpacity(.035)
-                      : const Color(0xFFF8F7FD),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white10
-                        : const Color(0xFFECEAF6),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF5146A5).withOpacity(.11),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            sourceIcon,
-                            color: const Color(0xFF5146A5),
-                          ),
-                        ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                project,
-                                softWrap: true,
-                                style: TextStyle(
-                                  color: titleColor,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                  height: 1.35,
-                                ),
-                              ),
-                              if (sector.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  sector,
-                                  softWrap: true,
-                                  style: TextStyle(
-                                    color: muted,
-                                    fontSize: 11,
-                                    height: 1.3,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 11),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: active
-                                ? const Color(0xFFE7F6EE)
-                                : const Color(0xFFEDEBFA),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            status,
-                            style: TextStyle(
-                              color: active
-                                  ? const Color(0xFF15945E)
-                                  : const Color(0xFF7468C7),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          sourceLabel,
-                          style: TextStyle(color: muted, fontSize: 11),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          '৳ ${NumberFormat('#,##0.##').format(amount)}',
-                          style: TextStyle(
-                            color: titleColor,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
+    final sliderItems = recentInvestments.take(3).map((investment) {
+      final sourceKind = (investment['_sourceKind'] ?? 'project').toString();
+      final sector = (investment['Sector'] ?? '').toString();
+      final personName = sector.contains(' • ')
+          ? sector.split(' • ').skip(1).join(' • ').trim()
+          : (sector.isNotEmpty ? sector : 'তথ্য উল্লেখ নেই');
+      final sourceLabel = sourceKind == 'stock'
+          ? 'স্টক বিনিয়োগ'
+          : sourceKind == 'installment'
+              ? 'কিস্তিতে পণ্য'
+              : 'বিনিয়োগ প্রজেক্ট';
+      final amount = double.tryParse(
+            '${investment['InvestAmount'] ?? 0}'.replaceAll(',', ''),
+          ) ??
+          0;
+
+      return RecentInvestment(
+        title: (investment['ProjectName'] ?? 'নাম উল্লেখ নেই').toString(),
+        personName: personName,
+        typeLabel: sourceLabel,
+        amount: '৳ ${NumberFormat('#,##0.##').format(amount)}',
+        statusLabel: (investment['Status'] ?? 'চলমান').toString(),
+      );
+    }).toList();
+
+    return RecentInvestmentsSlider(
+      items: sliderItems,
+      onSeeAll: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => InvestmentScreen(userRole: userRole),
+        ),
       ),
     );
   }
@@ -1496,9 +1365,9 @@ class HomeContentState extends State<HomeContent> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(children: [const Text('মোট সম্পদ', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
+                            Row(children: [const Text('মোট সঞ্চয়', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
                             const SizedBox(height: 8),
-                            Text(_isBalanceVisible ? '৳ ${totalAssets.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
+                            Text(_isBalanceVisible ? '৳ ${totalSavings.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
                             const SizedBox(height: 8),
                             const Text('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ', style: TextStyle(color: Colors.white70, fontSize: 11)),
                           ],
@@ -1704,42 +1573,18 @@ class HomeContentState extends State<HomeContent> {
 
             const SizedBox(height: 20),
 
-            // ৭. চারটি অ্যাকশন বাটন
-
+            // ৭. চারটি অ্যাকশন বাটন — নতুন সলিড কালার ডিজাইন
             Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 15),
-              child: Row(
-                children: [
-                  _buildActionButton(
-                    context,
-                    "জমা",
-                    Icons.money,
-                    const Color(0xFF43A047),
-                    "জমা",
-                  ),
-                  _buildActionButton(
-                    context,
-                    "খরচ",
-                    Icons.shopping_bag,
-                    const Color(0xFFE53935),
-                    "খরচ",
-                  ),
-                  _buildActionButton(
-                    context,
-                    "আয়",
-                    Icons.savings,
-                    const Color(0xFF00897B),
-                    "আয়",
-                  ),
-                  _buildActionButton(
-                    context,
-                    "বিনিয়োগ",
-                    Icons.menu_book,
-                    const Color(0xFF8E24AA),
-                    "বিনিয়োগ",
-                  ),
-                ],
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              child: HomeActionButtons(
+                onDeposit: () => _openHomeAction('জমা'),
+                onExpense: () => _openHomeAction('খরচ'),
+                onIncome: () => _openHomeAction('আয়'),
+                onInvestment: () => _openHomeAction('বিনিয়োগ'),
+                depositAmount: '৳ ${NumberFormat('#,##0').format(totalDepositAmount)}',
+                expenseAmount: '৳ ${NumberFormat('#,##0').format(totalExpenseAmount)}',
+                incomeAmount: '৳ ${NumberFormat('#,##0').format(totalIncomeAmount)}',
+                investmentAmount: '৳ ${NumberFormat('#,##0').format(totalInvestment)}',
               ),
             ),
 
@@ -2424,6 +2269,27 @@ class HomeContentState extends State<HomeContent> {
     );
   }
 
+  Future<void> _openHomeAction(String type) async {
+    if (type == 'বিনিয়োগ') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (c) => InvestmentScreen(userRole: userRole),
+        ),
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (c) => TransactionListScreen(
+            type: type,
+            userRole: userRole,
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _buildActionButton(
     BuildContext context,
     String title,
@@ -2646,6 +2512,602 @@ class HomeContentState extends State<HomeContent> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+// ==================== HOME ACTION BUTTON DESIGN ====================
+
+/// ============================================================
+/// হোম স্ক্রিনের ৪টি অ্যাকশন বাটন: জমা, খরচ, আয়, বিনিয়োগ
+/// ============================================================
+/// ডিজাইন স্পেক (অন্য এআই বা ডেভেলপারের জন্য):
+///
+/// - ৪টি বাটন এক সারিতে, সমান চওড়া, মাঝে ৮px ফাঁক।
+/// - প্রতিটি বাটন সলিড এক রঙের (গ্র্যাডিয়েন্ট নেই)।
+/// - গোল কোণ: 18, ন্যূনতম উচ্চতা: 88।
+/// - ওপরে একটি ৩৬×৩৬ গোল আইকন বৃত্ত: সাদা ২০% স্বচ্ছতা, ভেতরে ২০px আইকন।
+/// - নিচে লেবেল: ১৩px, মাঝারি বোল্ড (w500), সাদা।
+/// - ঐচ্ছিক পরিমাণ (amount) লেবেলের নিচে, ১২px, সাদা ৯০%।
+/// - ট্যাপ করলে ভেতরের ইন্টারফেসে যাবে (onTap)। ট্যাপে রিপল ইফেক্ট থাকবে।
+/// - বিনিয়োগ বাটন নেভি রঙের; তার আইকন ও পরিমাণ সোনালি (#E2B65A),
+///   আইকন বৃত্ত সোনালি ২৫% স্বচ্ছতা।
+///
+/// রং:
+///   জমা      #12805C
+///   খরচ      #C23B4A
+///   আয়      #0E7C86
+///   বিনিয়োগ #0B1F4A  (সোনালি অ্যাকসেন্ট #E2B65A)
+///
+/// ব্যবহার:
+/// HomeActionButtons(
+///   onDeposit: () {},
+///   onExpense: () {},
+///   onIncome: () {},
+///   onInvestment: () {},
+///   depositAmount: '৳ 1,20,000',   // ঐচ্ছিক
+///   expenseAmount: '৳ 35,500',
+///   incomeAmount: '৳ 18,200',
+///   investmentAmount: '৳ 50,000',
+/// )
+
+class ActionColors {
+  static const Color deposit = Color(0xFF12805C);
+  static const Color expense = Color(0xFFC23B4A);
+  static const Color income = Color(0xFF0E7C86);
+  static const Color investment = Color(0xFF0B1F4A);
+  static const Color gold = Color(0xFFE2B65A);
+}
+
+class HomeActionButtons extends StatelessWidget {
+  final VoidCallback? onDeposit;
+  final VoidCallback? onExpense;
+  final VoidCallback? onIncome;
+  final VoidCallback? onInvestment;
+  final String? depositAmount;
+  final String? expenseAmount;
+  final String? incomeAmount;
+  final String? investmentAmount;
+
+  const HomeActionButtons({
+    super.key,
+    this.onDeposit,
+    this.onExpense,
+    this.onIncome,
+    this.onInvestment,
+    this.depositAmount,
+    this.expenseAmount,
+    this.incomeAmount,
+    this.investmentAmount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _ActionButton(
+            label: 'জমা',
+            icon: Icons.payments_outlined,
+            color: ActionColors.deposit,
+            amount: depositAmount,
+            onTap: onDeposit,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'খরচ',
+            icon: Icons.shopping_bag_outlined,
+            color: ActionColors.expense,
+            amount: expenseAmount,
+            onTap: onExpense,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'আয়',
+            icon: Icons.savings_outlined,
+            color: ActionColors.income,
+            amount: incomeAmount,
+            onTap: onIncome,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'বিনিয়োগ',
+            icon: Icons.trending_up_rounded,
+            color: ActionColors.investment,
+            accent: ActionColors.gold, // শুধু বিনিয়োগে সোনালি
+            amount: investmentAmount,
+            onTap: onInvestment,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color? accent; // দিলে আইকন ও পরিমাণ এই রঙে হবে
+  final String? amount;
+  final VoidCallback? onTap;
+
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.color,
+    this.accent,
+    this.amount,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color iconColor = accent ?? Colors.white;
+    final Color circleColor = accent != null
+        ? accent!.withOpacity(0.25)
+        : Colors.white.withOpacity(0.2);
+    final Color amountColor =
+        accent ?? Colors.white.withOpacity(0.9);
+
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 88),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: circleColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 20, color: iconColor),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
+                ),
+                if (amount != null) ...[
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      amount!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: amountColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ==================== RECENT INVESTMENTS SLIDER DESIGN ====================
+
+/// ------------------------------------------------------------
+/// সাম্প্রতিক বিনিয়োগ – প্রিমিয়াম স্লাইডার
+/// ------------------------------------------------------------
+/// ব্যবহার:
+///
+/// RecentInvestmentsSlider(
+///   items: [
+///     RecentInvestment(
+///       title: 'প্রজেক্টর',
+///       personName: 'মোঃ সুজা উল করিম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 10,000',
+///       statusLabel: 'চলমান',
+///     ),
+///     RecentInvestment(
+///       title: 'ইজিবাইক ব্যাটারি (KGF-150 MPR)',
+///       personName: 'মোঃ জবাইদুল ইসলাম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 40,000',
+///       statusLabel: 'চলমান',
+///     ),
+///   ],
+///   onSeeAll: () {},
+/// )
+///
+/// ফন্ট: আপনার অ্যাপের থিমের ফন্টই ব্যবহার হবে। আমার ডিজাইনে
+/// Hind Siliguri ছিল; চাইলে থিমে সেটি সেট করে নিন।
+
+// ---------------------------- রং ----------------------------
+class InvColors {
+  static const Color navy = Color(0xFF0B1F4A); // কার্ড
+  static const Color gold = Color(0xFFE2B65A); // টাকা, আইকন বর্ডার, সক্রিয় ডট
+  static const Color goldDark = Color(0xFF8A6A1F); // "সব দেখুন"
+  static const Color mint = Color(0xFF5EE0AA); // চলমান
+  static const Color background = Color(0xFFF6F8FC); // পটভূমি
+  static const Color subtitle = Color(0xFF5B6577); // হেডার সাবটাইটেল, "১০ সে."
+  static const Color cardSubtext = Color(0xFFB7C3DD); // কার্ডের ছোট লেখা
+  static const Color dotInactive = Color(0xFFC5CCDB);
+  static const Color progressTrack = Color(0xFFDDE2EE);
+}
+
+// --------------------------- মডেল ---------------------------
+class RecentInvestment {
+  final String title;
+  final String personName;
+  final String typeLabel;
+  final String amount;
+  final String statusLabel;
+
+  const RecentInvestment({
+    required this.title,
+    required this.personName,
+    required this.typeLabel,
+    required this.amount,
+    this.statusLabel = 'চলমান',
+  });
+}
+
+// -------------------------- সেকশন --------------------------
+class RecentInvestmentsSlider extends StatefulWidget {
+  final List<RecentInvestment> items;
+  final VoidCallback? onSeeAll;
+  final Duration autoSlideDuration;
+
+  const RecentInvestmentsSlider({
+    super.key,
+    required this.items,
+    this.onSeeAll,
+    this.autoSlideDuration = const Duration(seconds: 10),
+  });
+
+  @override
+  State<RecentInvestmentsSlider> createState() =>
+      _RecentInvestmentsSliderState();
+}
+
+class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
+    with SingleTickerProviderStateMixin {
+  late final PageController _pageController;
+  late final AnimationController _timer;
+  int _current = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.82);
+    _timer = AnimationController(vsync: this, duration: widget.autoSlideDuration)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) _goNext();
+      });
+    if (widget.items.length > 1) _timer.forward();
+  }
+
+  void _goNext() {
+    if (!mounted || widget.items.length < 2) return;
+    final next = (_current + 1) % widget.items.length;
+    // ডান থেকে বামে স্লাইড হবে; শেষ কার্ডের পর আবার প্রথমটিতে ফিরবে।
+    _pageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  void _onPageChanged(int index) {
+    setState(() => _current = index);
+    // অটো বা হাতে স্লাইড, যেটাই হোক, টাইমার আবার ১০ সেকেন্ড থেকে শুরু।
+    if (widget.items.length > 1) _timer.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _timer.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = widget.autoSlideDuration.inSeconds;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      decoration: BoxDecoration(
+        color: InvColors.background,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ---------------- হেডার ----------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: InvColors.navy,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.trending_up_rounded,
+                      color: InvColors.gold, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'সাম্প্রতিক বিনিয়োগ',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: InvColors.navy,
+                          height: 1.3,
+                        ),
+                      ),
+                      Text(
+                        'সর্বশেষ যুক্ত হওয়া প্রজেক্ট',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: InvColors.subtitle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: widget.onSeeAll,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                    child: Text(
+                      'সব দেখুন',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: InvColors.goldDark,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // ---------------- স্লাইডার ----------------
+          SizedBox(
+            height: 196, // শ্যাডোর জায়গাসহ
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: false,
+              clipBehavior: Clip.none,
+              onPageChanged: _onPageChanged,
+              itemCount: widget.items.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: index == 0 ? 20 : 0,
+                    right: 14,
+                    bottom: 12,
+                  ),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: index == _current ? 1.0 : 0.75,
+                    child: _InvestmentCard(item: widget.items[index]),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // ------------- ডট + প্রগ্রেস বার -------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                ...List.generate(widget.items.length, (i) {
+                  final active = i == _current;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.only(right: 12),
+                    width: active ? 26 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: active ? InvColors.gold : InvColors.dotInactive,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  );
+                }),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: AnimatedBuilder(
+                      animation: _timer,
+                      builder: (context, _) => LinearProgressIndicator(
+                        value: widget.items.length > 1 ? _timer.value : 0,
+                        minHeight: 4,
+                        backgroundColor: InvColors.progressTrack,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            InvColors.navy),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '${_toBangla(seconds)} সে.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: InvColors.subtitle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _toBangla(int n) {
+    const en = '0123456789';
+    const bn = '০১২৩৪৫৬৭৮৯';
+    return n
+        .toString()
+        .split('')
+        .map((c) => en.contains(c) ? bn[en.indexOf(c)] : c)
+        .join();
+  }
+}
+
+// ---------------------------- কার্ড ----------------------------
+class _InvestmentCard extends StatelessWidget {
+  final RecentInvestment item;
+
+  const _InvestmentCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: InvColors.navy,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: InvColors.navy.withOpacity(0.28),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: InvColors.gold, width: 1.5),
+                ),
+                child: const Icon(Icons.shopping_bag_outlined,
+                    color: InvColors.gold, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.3,
+                      ),
+                    ),
+                    Text(
+                      item.personName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: InvColors.cardSubtext,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(height: 1, color: InvColors.gold.withOpacity(0.35)),
+          const SizedBox(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.typeLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: InvColors.cardSubtext,
+                    ),
+                  ),
+                  Text(
+                    item.amount,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      color: InvColors.gold,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2ECC8C).withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  item.statusLabel,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: InvColors.mint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
