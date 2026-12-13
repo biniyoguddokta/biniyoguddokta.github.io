@@ -765,14 +765,6 @@ class HomeContentState extends State<HomeContent> {
         typeLabel: sourceLabel,
         amount: '৳ ${NumberFormat('#,##0.##').format(amount)}',
         statusLabel: (investment['Status'] ?? 'চলমান').toString(),
-        onTap: () {
-          final route = sourceKind == 'installment'
-              ? MaterialPageRoute(builder: (_) => InstallmentProductScreen(userRole: userRole))
-              : sourceKind == 'stock'
-                  ? MaterialPageRoute(builder: (_) => StockScreen(userRole: userRole))
-                  : MaterialPageRoute(builder: (_) => InvestmentScreen(userRole: userRole));
-          Navigator.push(context, route);
-        },
       );
     }).toList();
 
@@ -1410,76 +1402,17 @@ class HomeContentState extends State<HomeContent> {
               ),
             ),
 
-            // Navy premium total-assets hero card
-            GestureDetector(
-              onTap: _toggleBalance,
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(18, 10, 18, 16),
-                padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0F2A4A), Color(0xFF1F4E8C), Color(0xFF2E6FBE)]),
-                  borderRadius: BorderRadius.circular(25),
-                  boxShadow: [BoxShadow(color: const Color(0xFF0F2A4A).withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
-                ),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // বাম অংশ: মোট সম্পদ
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [const Text('মোট সঞ্চয়', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 8), Icon(_isBalanceVisible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: Colors.white70, size: 17)]),
-                            const SizedBox(height: 8),
-                            Text(_isBalanceVisible ? '৳ ${totalSavings.toStringAsFixed(0)}' : '••••••••', style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w900, letterSpacing: .3)),
-                            const SizedBox(height: 8),
-                            const Text('সকল ব্যবস্থাপনা, উজ্জ্বল ভবিষ্যৎ', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                          ],
-                        ),
-                      ),
-
-                      // মাঝের বিভাজক রেখা
-                      Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: Colors.white.withOpacity(.18)),
-
-                      // ডান অংশ: উপরে মোট বিনিয়োগ, নিচে অবশিষ্ট জমা
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(children: const [Icon(Icons.trending_up_rounded, color: Color(0xFF9FE8C2), size: 15), SizedBox(width: 5), Flexible(child: Text('মোট বিনিয়োগ', style: TextStyle(color: Colors.white70, fontSize: 11), overflow: TextOverflow.ellipsis))]),
-                                  const SizedBox(height: 4),
-                                  Text(_isBalanceVisible ? '৳ ${totalInvestment.toStringAsFixed(0)}' : '••••••', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                                ],
-                              ),
-                            ),
-                            Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 8), color: Colors.white.withOpacity(.14)),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(children: const [Icon(Icons.savings_rounded, color: Color(0xFFFFD36A), size: 15), SizedBox(width: 5), Flexible(child: Text('অবশিষ্ট জমা', style: TextStyle(color: Colors.white70, fontSize: 11), overflow: TextOverflow.ellipsis))]),
-                                  const SizedBox(height: 4),
-                                  Text(_isBalanceVisible ? '৳ ${cashInHand.toStringAsFixed(0)}' : '••••••', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            // Premium summary card: savings, investment, collection and remaining deposit.
+            HomeSummaryCard(
+              totalSavings: totalSavings,
+              totalInvestment: totalInvestment,
+              totalCollection: totalCollection,
+              remainingDeposit: cashInHand,
+              onTapSavings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TransactionListScreen(type: 'জমা', userRole: userRole))),
+              onTapInvestment: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvestmentScreen(userRole: userRole))),
+              onTapCollection: () => showCollectionSheet(context, items: _collectionItems),
+              onTapRemaining: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BankScreen())),
             ),
-
 
             // সাম্প্রতিক বিনিয়োগ
             _buildRecentInvestments(isDark),
@@ -2820,7 +2753,7 @@ class InvColors {
   static const Color goldDark = Color(0xFF8A6A1F); // "সব দেখুন"
   static const Color mint = Color(0xFF5EE0AA); // চলমান
   static const Color background = Color(0xFFF6F8FC); // পটভূমি
-  static const Color subtitle = Color(0xFF5B6577); // হেডার সাবটাইটেল, "১০ সে."
+  static const Color subtitle = Color(0xFF5B6577); // হেডার সাবটাইটেল
   static const Color cardSubtext = Color(0xFFB7C3DD); // কার্ডের ছোট লেখা
   static const Color dotInactive = Color(0xFFC5CCDB);
   static const Color progressTrack = Color(0xFFDDE2EE);
@@ -2833,7 +2766,6 @@ class RecentInvestment {
   final String typeLabel;
   final String amount;
   final String statusLabel;
-  final VoidCallback? onTap;
 
   const RecentInvestment({
     required this.title,
@@ -2841,7 +2773,6 @@ class RecentInvestment {
     required this.typeLabel,
     required this.amount,
     this.statusLabel = 'চলমান',
-    this.onTap,
   });
 }
 
@@ -2906,8 +2837,6 @@ class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
 
   @override
   Widget build(BuildContext context) {
-    final seconds = widget.autoSlideDuration.inSeconds;
-
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 24),
       decoration: BoxDecoration(
@@ -3036,14 +2965,6 @@ class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  '${_toBangla(seconds)} সে.',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: InvColors.subtitle,
-                  ),
-                ),
               ],
             ),
           ),
@@ -3052,15 +2973,6 @@ class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
     );
   }
 
-  static String _toBangla(int n) {
-    const en = '0123456789';
-    const bn = '০১২৩৪৫৬৭৮৯';
-    return n
-        .toString()
-        .split('')
-        .map((c) => en.contains(c) ? bn[en.indexOf(c)] : c)
-        .join();
-  }
 }
 
 // ---------------------------- কার্ড ----------------------------
@@ -3071,13 +2983,7 @@ class _InvestmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: item.onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Container(
+    return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: InvColors.navy,
@@ -3183,8 +3089,6 @@ class _InvestmentCard extends StatelessWidget {
             ],
           ),
         ],
-      ),
-        ),
       ),
     );
   }
