@@ -208,6 +208,8 @@ class HomeContentState extends State<HomeContent> {
   double totalDepositAmount = 0.0;
   double totalExpenseAmount = 0.0;
   double totalIncomeAmount = 0.0;
+  double totalCollection = 0.0;
+  List<CollectionItem> _collectionItems = [];
 
   Timer? _balanceTimer;
 
@@ -627,6 +629,60 @@ class HomeContentState extends State<HomeContent> {
           return sum + amount;
         });
 
+        // মোট আদায়ের খাতভিত্তিক সারাংশ: মুরাবাহা পেমেন্ট আলাদা,
+        // অন্যান্য মডিউলের Paid আয় কেন্দ্রীয় লেজার থেকে শ্রেণিবদ্ধ করা হয়।
+        final collectionTotals = <String, double>{
+          'মুরাবাহা পদ্ধতি': tempInstallmentCollected,
+          'স্টক ব্যবসা': 0,
+          'ডিলারশিপ': 0,
+          'অনলাইন ব্যবসা': 0,
+          'অন্যান্য আদায়': 0,
+        };
+        if (response is List) {
+          for (final row in response) {
+            if (row is! Map) continue;
+            final status = (row['Status'] ?? 'Paid').toString().trim().toLowerCase();
+            if (status != 'paid' && status != 'পরিশোধিত') continue;
+            final type = (row['Type'] ?? row['type'] ?? '').toString().trim().toLowerCase();
+            if (!(type.contains('আয়') || type.contains('আয়') || type == 'income')) continue;
+            final note = (row['Note'] ?? row['note'] ?? '').toString().toLowerCase();
+            final source = (row['Source'] ?? row['source'] ?? '').toString().toLowerCase();
+            // কিস্তির পেমেন্ট আলাদা payments তালিকা থেকে এসেছে, তাই ডাবল কাউন্ট নয়।
+            if (note.contains('মুরাবাহা') || note.contains('কিস্তি') || source.contains('installment')) continue;
+            final amount = double.tryParse('${row['Amount'] ?? row['amount'] ?? 0}'.replaceAll(',', '').trim()) ?? 0;
+            if (amount <= 0) continue;
+            String category = 'অন্যান্য আদায়';
+            if (source.contains('stock') || note.contains('স্টক')) {
+              category = 'স্টক ব্যবসা';
+            } else if (source.contains('dealership') || note.contains('ডিলারশিপ')) {
+              category = 'ডিলারশিপ';
+            } else if (source.contains('online_business') || note.contains('অনলাইন ব্যবসা')) {
+              category = 'অনলাইন ব্যবসা';
+            }
+            collectionTotals[category] = (collectionTotals[category] ?? 0) + amount;
+          }
+        }
+        final tempCollectionItems = <CollectionItem>[
+          CollectionItem(title: 'মুরাবাহা পদ্ধতি', amount: collectionTotals['মুরাবাহা পদ্ধতি'] ?? 0, icon: Icons.shopping_bag_rounded, color: const Color(0xFF1769AA), tint: const Color(0xFFE3EEFB), onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => InstallmentProductScreen(userRole: userRole)));
+            if (mounted) fetchDashboardData(forceRefresh: true);
+          }),
+          CollectionItem(title: 'স্টক ব্যবসা', amount: collectionTotals['স্টক ব্যবসা'] ?? 0, icon: Icons.inventory_2_rounded, color: const Color(0xFF6845B5), tint: const Color(0xFFEDE7FA), onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => StockScreen(userRole: userRole)));
+            if (mounted) fetchDashboardData(forceRefresh: true);
+          }),
+          CollectionItem(title: 'ডিলারশিপ', amount: collectionTotals['ডিলারশিপ'] ?? 0, icon: Icons.storefront_rounded, color: const Color(0xFFB94A25), tint: const Color(0xFFFFE9E1), onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => DealershipDashboardPage(isAdmin: isAdmin, userName: userName)));
+            if (mounted) fetchDashboardData(forceRefresh: true);
+          }),
+          CollectionItem(title: 'অনলাইন ব্যবসা', amount: collectionTotals['অনলাইন ব্যবসা'] ?? 0, icon: Icons.language_rounded, color: const Color(0xFF2456A6), tint: const Color(0xFFE5EDFC), onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => OnlineBusinessPage(isAdmin: isAdmin, businessName: 'অনলাইন ব্যবসা', userName: userName)));
+            if (mounted) fetchDashboardData(forceRefresh: true);
+          }),
+          CollectionItem(title: 'অন্যান্য আদায়', amount: collectionTotals['অন্যান্য আদায়'] ?? 0, icon: Icons.payments_rounded, color: const Color(0xFF14805B), tint: const Color(0xFFE1F4EC), onTap: () => _openHomeAction('আয়')),
+        ];
+        final tempTotalCollection = tempCollectionItems.fold<double>(0, (sum, item) => sum + item.amount);
+
         // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + কিস্তিতে পণ্য থেকে আদায়।
         final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempInstallmentCollected;
 
@@ -637,6 +693,8 @@ class HomeContentState extends State<HomeContent> {
           totalDepositAmount = tempTotalDepositAmount;
           totalExpenseAmount = tempTotalExpenseAmount;
           totalIncomeAmount = tempTotalIncomeAmount;
+          totalCollection = tempTotalCollection;
+          _collectionItems = tempCollectionItems;
           todayDeposit = tempTodayDeposit;
           todayExpense = tempTodayExpense;
           thisMonthCollection = tempMonthCollection;
@@ -707,6 +765,14 @@ class HomeContentState extends State<HomeContent> {
         typeLabel: sourceLabel,
         amount: '৳ ${NumberFormat('#,##0.##').format(amount)}',
         statusLabel: (investment['Status'] ?? 'চলমান').toString(),
+        onTap: () {
+          final route = sourceKind == 'installment'
+              ? MaterialPageRoute(builder: (_) => InstallmentProductScreen(userRole: userRole))
+              : sourceKind == 'stock'
+                  ? MaterialPageRoute(builder: (_) => StockScreen(userRole: userRole))
+                  : MaterialPageRoute(builder: (_) => InvestmentScreen(userRole: userRole));
+          Navigator.push(context, route);
+        },
       );
     }).toList();
 
@@ -1413,6 +1479,7 @@ class HomeContentState extends State<HomeContent> {
                 ),
               ),
             ),
+
 
             // সাম্প্রতিক বিনিয়োগ
             _buildRecentInvestments(isDark),
@@ -2766,6 +2833,7 @@ class RecentInvestment {
   final String typeLabel;
   final String amount;
   final String statusLabel;
+  final VoidCallback? onTap;
 
   const RecentInvestment({
     required this.title,
@@ -2773,6 +2841,7 @@ class RecentInvestment {
     required this.typeLabel,
     required this.amount,
     this.statusLabel = 'চলমান',
+    this.onTap,
   });
 }
 
@@ -3002,7 +3071,13 @@ class _InvestmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        onTap: item.onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: InvColors.navy,
@@ -3109,6 +3184,124 @@ class _InvestmentCard extends StatelessWidget {
           ),
         ],
       ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class SummaryColors {
+  static const Color gradientStart = Color(0xFF0F2A4A);
+  static const Color gradientMid = Color(0xFF1F4E8C);
+  static const Color gradientEnd = Color(0xFF2E6FBE);
+  static const Color savingsIcon = Color(0xFFC9B8FF);
+  static const Color collectionIcon = Color(0xFF8FD3FF);
+  static const Color investmentIcon = Color(0xFF9FE8C2);
+  static const Color remainingIcon = Color(0xFFFFD36A);
+}
+
+class HomeSummaryCard extends StatelessWidget {
+  final double totalSavings, totalCollection, totalInvestment, remainingDeposit;
+  final VoidCallback? onTapSavings, onTapCollection, onTapInvestment, onTapRemaining;
+  const HomeSummaryCard({super.key, required this.totalSavings, required this.totalCollection, required this.totalInvestment, required this.remainingDeposit, this.onTapSavings, this.onTapCollection, this.onTapInvestment, this.onTapRemaining});
+  String _fmt(double value) => '৳ ${NumberFormat('#,##0').format(value)}';
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [SummaryColors.gradientStart, SummaryColors.gradientMid, SummaryColors.gradientEnd]),
+      borderRadius: BorderRadius.circular(25),
+      boxShadow: [BoxShadow(color: SummaryColors.gradientStart.withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(25),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.account_balance_wallet_rounded, iconColor: SummaryColors.savingsIcon, label: 'মোট সঞ্চয়', amount: _fmt(totalSavings), onTap: onTapSavings)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.paid_rounded, iconColor: SummaryColors.collectionIcon, label: 'মোট আদায়', amount: _fmt(totalCollection), onTap: onTapCollection)),
+          ])),
+          Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 2), color: Colors.white.withOpacity(.18)),
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.trending_up_rounded, iconColor: SummaryColors.investmentIcon, label: 'মোট বিনিয়োগ', amount: _fmt(totalInvestment), onTap: onTapInvestment)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.savings_rounded, iconColor: SummaryColors.remainingIcon, label: 'অবশিষ্ট জমা', amount: _fmt(remainingDeposit), onTap: onTapRemaining)),
+          ])),
+        ])),
+      ),
+    ),
+  );
+}
+
+class _SummaryDivider extends StatelessWidget {
+  const _SummaryDivider();
+  @override
+  Widget build(BuildContext context) => Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 10), color: Colors.white.withOpacity(.14));
+}
+
+class _SummaryCell extends StatelessWidget {
+  final IconData icon; final Color iconColor; final String label, amount; final VoidCallback? onTap;
+  const _SummaryCell({required this.icon, required this.iconColor, required this.label, required this.amount, this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap, borderRadius: BorderRadius.circular(14),
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, color: iconColor, size: 15), const SizedBox(width: 5), Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11)))]),
+      const SizedBox(height: 4),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(amount, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700))),
+    ])),
+  );
+}
+
+class CollectionItem {
+  final String title; final double amount; final IconData icon; final Color color, tint; final VoidCallback? onTap;
+  const CollectionItem({required this.title, required this.amount, required this.icon, required this.color, required this.tint, this.onTap});
+}
+
+Future<void> showCollectionSheet(BuildContext context, {required List<CollectionItem> items}) => showModalBottomSheet<void>(
+  context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+  builder: (_) => _CollectionSheet(items: items),
+);
+
+class _CollectionSheet extends StatelessWidget {
+  final List<CollectionItem> items;
+  const _CollectionSheet({required this.items});
+  static const navy = Color(0xFF0B1F4A), muted = Color(0xFF65718A), bg = Color(0xFFF5F7FC), border = Color(0xFFE3E8F1);
+  String _money(double v) => '৳ ${NumberFormat('#,##0').format(v)}';
+  @override
+  Widget build(BuildContext context) {
+    final total = items.fold<double>(0, (sum, item) => sum + item.amount);
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .86),
+      decoration: const BoxDecoration(color: bg, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      padding: EdgeInsets.fromLTRB(16, 9, 16, 18 + MediaQuery.of(context).padding.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0xFFC7CFDD), borderRadius: BorderRadius.circular(5)))),
+        const SizedBox(height: 16),
+        Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('মোট আদায়', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: navy)), SizedBox(height: 3), Text('মডিউল অনুযায়ী আদায়ের বিবরণ', style: TextStyle(fontSize: 12, color: muted))])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('সর্বমোট', style: TextStyle(fontSize: 11, color: muted)), Text(_money(total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1F4E8C)))])
+        ]),
+        const SizedBox(height: 16),
+        Flexible(child: ListView.separated(shrinkWrap: true, itemCount: items.length, separatorBuilder: (_, __) => const SizedBox(height: 9), itemBuilder: (context, index) {
+          final item = items[index];
+          return Material(color: Colors.white, borderRadius: BorderRadius.circular(17), child: InkWell(
+            borderRadius: BorderRadius.circular(17), onTap: item.onTap == null ? null : () { Navigator.pop(context); item.onTap!(); },
+            child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13), decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: border)), child: Row(children: [
+              Container(width: 43, height: 43, decoration: BoxDecoration(color: item.tint, borderRadius: BorderRadius.circular(13)), child: Icon(item.icon, color: item.color, size: 22)),
+              const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(item.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: navy)), const SizedBox(height: 3), Text('সংগৃহীত অর্থ', style: TextStyle(fontSize: 11, color: muted))])),
+              Text(_money(item.amount), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: navy)), const SizedBox(width: 5), const Icon(Icons.chevron_right_rounded, color: Color(0xFF8994A8), size: 20),
+            ])),
+          ));
+        })),
+        const SizedBox(height: 13),
+        Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFFE7EFFB), borderRadius: BorderRadius.circular(14)), child: const Row(children: [Icon(Icons.info_outline_rounded, color: Color(0xFF1F4E8C), size: 18), SizedBox(width: 8), Expanded(child: Text('প্রতিটি খাতের পরিমাণ সফলভাবে সংরক্ষিত আদায়ের ভিত্তিতে দেখানো হয়েছে।', style: TextStyle(fontSize: 11, color: navy)))])),
+      ]),
     );
   }
 }
