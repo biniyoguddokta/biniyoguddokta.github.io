@@ -267,6 +267,34 @@ class FirestoreBackendService {
       await ref.update({'status': data['status'], 'Status': data['status'], 'updatedAt': FieldValue.serverTimestamp()});
       return {'status': 'success'};
     }
+    if (action == 'updateTransaction' || action == 'deleteTransaction') {
+      if (uid != 'somiti_1400875900') throw StateError('শুধু অ্যাডমিন লেনদেন পরিবর্তন বা মুছতে পারবেন।');
+      final row = (data['rowIndex'] ?? '').toString().trim();
+      if (row.isEmpty) throw StateError('লেনদেনের ID পাওয়া যায়নি।');
+      final ref = await _findRecord('transactions', ['rowIndex','RowIndex','id','ID'], row);
+      if (ref == null) throw StateError('লেনদেন পাওয়া যায়নি। তালিকা রিফ্রেশ করুন।');
+      final current = (await ref.get()).data() ?? <String, dynamic>{};
+      final currentType = (current['Type'] ?? current['type'] ?? '').toString().trim();
+      if (currentType != 'জমা' && currentType != 'খরচ' && currentType != 'ব্যয়' && currentType != 'ব্যয়') {
+        throw StateError('শুধু জমা ও খরচের তথ্য পরিবর্তন করা যাবে।');
+      }
+      if (action == 'deleteTransaction') {
+        await ref.delete();
+        return {'status': 'success', 'message': 'লেনদেন মুছে ফেলা হয়েছে।'};
+      }
+      final amount = (data['amount'] ?? '').toString().trim();
+      final parsedAmount = double.tryParse(amount.replaceAll(',', ''));
+      if (parsedAmount == null || parsedAmount <= 0) throw StateError('সঠিক টাকার পরিমাণ লিখুন।');
+      final patch = <String, dynamic>{
+        'amount': amount, 'Amount': amount,
+        'note': (data['note'] ?? '').toString(), 'Note': (data['note'] ?? '').toString(),
+        'memberName': (data['memberName'] ?? '').toString(), 'MemberName': (data['memberName'] ?? '').toString(),
+        'date': (data['date'] ?? '').toString(), 'Date': (data['date'] ?? '').toString(),
+        'updatedBy': uid, 'updatedAt': FieldValue.serverTimestamp(),
+      };
+      await ref.update(patch);
+      return {'status': 'success', 'message': 'লেনদেনের তথ্য আপডেট হয়েছে।'};
+    }
     if (action.startsWith('installment')) return _installment(action, data, uid);
     final collection = _writeCollections[action];
     if (collection != null) {
