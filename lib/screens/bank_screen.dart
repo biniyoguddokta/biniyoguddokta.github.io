@@ -1,4 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../services/api_service.dart';
 
 class BankScreen extends StatefulWidget {
@@ -9,31 +15,121 @@ class BankScreen extends StatefulWidget {
 }
 
 class _BankScreenState extends State<BankScreen> {
+  // শুধু এই ব্যাংকেই জমার টাকা দেখাবে; বাকি ব্যাংকে ৳ ০ দেখাবে।
+  static const String _dutchBangla = "ডাচ-বাংলা ব্যাংক";
+
   bool isLoading = true;
   double totalBank = 0.0;
   double totalMFS = 0.0;
   List<dynamic> bankTransactions = [];
+  List<dynamic> bankOnlyTransactions = [];
+  List<dynamic> mfsOnlyTransactions = [];
 
-  // নোট: "জমা" পেজে PaymentMethod হিসেবে শুধু "BANK ACCOUNT" বা "MFS ACCOUNT"
-  // বাছাই করা হয় — কোন নির্দিষ্ট ব্যাংক (ডাচ-বাংলা/ইসলামী/সোনালী) বা কোন নির্দিষ্ট
-  // MFS (বিকাশ/নগদ/রকেট/উপায়) সেটা আলাদাভাবে সংরক্ষিত হয় না। তাই নিচের লোগোগুলো
-  // শুধু চেনার সুবিধার্থে দেখানো হচ্ছে — একই ক্যাটাগরির সবগুলো লোগোর নিচে ওই
-  // ক্যাটাগরির (ব্যাংক বা MFS) সর্বমোট ব্যালেন্স দেখানো হবে, এবং ট্যাপ করলে ওই
-  // ক্যাটাগরির পূর্ণ লেনদেনের তালিকা খুলবে। ভবিষ্যতে "জমা" পেজে নির্দিষ্ট ব্যাংক/MFS
-  // নাম সংরক্ষণ করা শুরু হলে (যেমন tx['AccountName']) এখানে প্রতিটি লোগোর নিজস্ব
-  // ব্যালেন্স আলাদাভাবে দেখানো সহজেই যোগ করা যাবে।
+  bool showAllTransactions = false;
 
-  bool showAllTransactions = false; // "সব দেখুন" চাপলে true হবে
+  // আপলোড করা লোগোর ফাইল পাথ (নাম -> পাথ)
+  final Map<String, String> _logoPaths = {};
+  final ImagePicker _picker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
+    _loadLogos();
     _fetchData();
   }
 
-  // ব্যাংক ও MFS এর জন্য আলাদা লেনদেনের তালিকা (প্রতিটি লোগো ট্যাপে এটাই দেখানো হবে)
-  List<dynamic> bankOnlyTransactions = [];
-  List<dynamic> mfsOnlyTransactions = [];
+  // ---------------- লোগো ----------------
+
+  Future<void> _loadLogos() async {
+    final prefs = await SharedPreferences.getInstance();
+    final Map<String, String> loaded = {};
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith('logo_')) {
+        final path = prefs.getString(key);
+        if (path != null && File(path).existsSync()) {
+          loaded[key.substring(5)] = path;
+        }
+      }
+    }
+    if (mounted) setState(() => _logoPaths..clear()..addAll(loaded));
+  }
+
+  Future<void> _pickLogo(String name) async {
+    try {
+      final XFile? img = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        imageQuality: 85,
+      );
+      if (img == null) return;
+
+      final dir = await getApplicationDocumentsDirectory();
+      final ext = img.path.contains('.') ? img.path.split('.').last : 'png';
+      final saved = await File(img.path).copy(
+          '${dir.path}/logo_${name.hashCode}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+
+      final prefs = await SharedPreferences.getInstance();
+      // আগের লোগো থাকলে মুছে ফেলা
+      final old = prefs.getString('logo_$name');
+      if (old != null && File(old).existsSync()) {
+        try {
+          await File(old).delete();
+        } catch (_) {}
+      }
+      await prefs.setString('logo_$name', saved.path);
+
+      if (mounted) setState(() => _logoPaths[name] = saved.path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("লোগো আপলোড করা যায়নি!")),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeLogo(String name) async {
+    final prefs = await SharedPreferences.getInstance();
+    final old = prefs.getString('logo_$name');
+    if (old != null && File(old).existsSync()) {
+      try {
+        await File(old).delete();
+      } catch (_) {}
+    }
+    await prefs.remove('logo_$name');
+    if (mounted) setState(() => _logoPaths.remove(name));
+  }
+
+  void _showLogoOptions(String name) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.upload),
+              title: Text("$name এর লোগো আপলোড করুন"),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pickLogo(name);
+              },
+            ),
+            if (_logoPaths.containsKey(name))
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: const Text("লোগো মুছুন"),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _removeLogo(name);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------- ডাটা ----------------
 
   void _fetchData() async {
     setState(() => isLoading = true);
@@ -77,8 +173,13 @@ class _BankScreenState extends State<BankScreen> {
     }
   }
 
-  // "ব্যাংক একাউন্ট" ক্যাটাগরির যেকোনো লোগোতে ট্যাপ করলে — মোট ব্যাংক ব্যালেন্স +
-  // ব্যাংকের সব লেনদেন দেখাবে। লোগোর নামটা শুধু শিরোনাম হিসেবে ব্যবহার হয়।
+  // কোন ব্যাংকের ব্যালেন্স কত — শুধু ডাচ-বাংলা পাবে, বাকিরা ০
+  double _bankBalanceFor(String bankName) =>
+      bankName == _dutchBangla ? totalBank : 0.0;
+
+  List<dynamic> _bankTransactionsFor(String bankName) =>
+      bankName == _dutchBangla ? bankOnlyTransactions : <dynamic>[];
+
   void _openBankDetail(String logoName, Color color) {
     Navigator.push(
       context,
@@ -86,15 +187,14 @@ class _BankScreenState extends State<BankScreen> {
         builder: (_) => _ProviderDetailScreen(
           title: logoName,
           color: color,
-          balance: totalBank,
-          transactions: bankOnlyTransactions,
+          balance: _bankBalanceFor(logoName),
+          transactions: _bankTransactionsFor(logoName),
+          logoPath: _logoPaths[logoName],
         ),
       ),
     );
   }
 
-  // "MFS একাউন্ট" ক্যাটাগরির যেকোনো লোগোতে ট্যাপ করলে — মোট MFS ব্যালেন্স +
-  // MFS এর সব লেনদেন দেখাবে।
   void _openMFSDetail(String logoName, Color color) {
     Navigator.push(
       context,
@@ -104,19 +204,20 @@ class _BankScreenState extends State<BankScreen> {
           color: color,
           balance: totalMFS,
           transactions: mfsOnlyTransactions,
+          logoPath: _logoPaths[logoName],
         ),
       ),
     );
   }
 
+  // ---------------- UI ----------------
+
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // "সব দেখুন" না চাপলে শুধু প্রথম ৩টা লেনদেন দেখাবে
-    final List<dynamic> visibleTransactions = showAllTransactions
-        ? bankTransactions
-        : bankTransactions.take(3).toList();
+    final List<dynamic> visibleTransactions =
+        showAllTransactions ? bankTransactions : bankTransactions.take(3).toList();
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
@@ -133,7 +234,6 @@ class _BankScreenState extends State<BankScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(15),
                 children: [
-                  // মোট ব্যালেন্স কার্ড (ব্যাংক / MFS)
                   Row(
                     children: [
                       Expanded(
@@ -149,7 +249,6 @@ class _BankScreenState extends State<BankScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // মোবাইল ব্যাংকিং (MFS) লোগো গ্রিড
                   _buildSectionTitle("মোবাইল ব্যাংকিং (MFS)", isDark),
                   const SizedBox(height: 10),
                   GridView.count(
@@ -172,8 +271,12 @@ class _BankScreenState extends State<BankScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // ব্যাংক একাউন্ট লোগো গ্রিড
                   _buildSectionTitle("ব্যাংক একাউন্ট", isDark),
+                  const SizedBox(height: 4),
+                  Text(
+                    "লোগো বদলাতে ক্যামেরা আইকনে বা লোগোতে চেপে ধরে রাখুন",
+                    style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[500] : Colors.grey[600]),
+                  ),
                   const SizedBox(height: 10),
                   GridView.count(
                     crossAxisCount: 3,
@@ -183,17 +286,19 @@ class _BankScreenState extends State<BankScreen> {
                     crossAxisSpacing: 10,
                     childAspectRatio: 0.95,
                     children: [
-                      _buildProviderTile("ডাচ-বাংলা ব্যাংক", "ড", const Color(0xFF133C8B), totalBank, isDark,
-                          onTap: () => _openBankDetail("ডাচ-বাংলা ব্যাংক", const Color(0xFF133C8B))),
-                      _buildProviderTile("ইসলামী ব্যাংক", "ই", const Color(0xFF0E8A4B), totalBank, isDark,
+                      _buildProviderTile(_dutchBangla, "ড", const Color(0xFF133C8B),
+                          _bankBalanceFor(_dutchBangla), isDark,
+                          onTap: () => _openBankDetail(_dutchBangla, const Color(0xFF133C8B))),
+                      _buildProviderTile("ইসলামী ব্যাংক", "ই", const Color(0xFF0E8A4B),
+                          _bankBalanceFor("ইসলামী ব্যাংক"), isDark,
                           onTap: () => _openBankDetail("ইসলামী ব্যাংক", const Color(0xFF0E8A4B))),
-                      _buildProviderTile("সোনালী ব্যাংক", "স", const Color(0xFFB8860B), totalBank, isDark,
+                      _buildProviderTile("সোনালী ব্যাংক", "স", const Color(0xFFB8860B),
+                          _bankBalanceFor("সোনালী ব্যাংক"), isDark,
                           onTap: () => _openBankDetail("সোনালী ব্যাংক", const Color(0xFFB8860B))),
                     ],
                   ),
                   const SizedBox(height: 20),
 
-                  // সাম্প্রতিক লেনদেন (সংক্ষিপ্ত লিস্ট + সব দেখুন)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -267,46 +372,78 @@ class _BankScreenState extends State<BankScreen> {
     );
   }
 
-  // একটি ব্যাংক/MFS এর লোগো (initial badge) + ওই ক্যাটাগরির সর্বমোট ব্যালেন্স —
-  // ট্যাপ করলে ডিটেইলস পেজে যাবে (onTap দিয়ে ঠিক করা হয় ব্যাংক নাকি MFS এর পেজ খুলবে)
+  // লোগো: আপলোড করা ছবি থাকলে ছবি, না থাকলে initial badge
+  Widget _buildLogo(String name, String initial, Color color) {
+    final path = _logoPaths[name];
+    if (path != null && File(path).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Image.file(File(path), width: 40, height: 40, fit: BoxFit.cover),
+      );
+    }
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(11)),
+      alignment: Alignment.center,
+      child: Text(initial,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+    );
+  }
+
   Widget _buildProviderTile(
       String name, String initial, Color color, double balance, bool isDark,
       {required VoidCallback onTap}) {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.grey[800] : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5)],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(11)),
-              alignment: Alignment.center,
-              child: Text(initial,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+      onLongPress: () => _showLogoOptions(name),
+      child: Stack(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.grey[800] : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5)],
             ),
-            const SizedBox(height: 6),
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black87),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _buildLogo(name, initial, color),
+                const SizedBox(height: 6),
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : Colors.black87),
+                ),
+                const SizedBox(height: 2),
+                Text("৳ ${balance.toStringAsFixed(0)}",
+                    style: TextStyle(
+                        fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
+              ],
             ),
-            const SizedBox(height: 2),
-            Text("৳ ${balance.toStringAsFixed(0)}",
-                style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
-          ],
-        ),
+          ),
+          // লোগো আপলোডের ছোট ক্যামেরা বাটন
+          Positioned(
+            top: 2,
+            right: 2,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _showLogoOptions(name),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(Icons.camera_alt, size: 14, color: isDark ? Colors.grey[400] : Colors.grey[500]),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -318,17 +455,21 @@ class _ProviderDetailScreen extends StatelessWidget {
   final Color color;
   final double balance;
   final List<dynamic> transactions;
+  final String? logoPath;
 
   const _ProviderDetailScreen({
     required this.title,
     required this.color,
     required this.balance,
     required this.transactions,
+    this.logoPath,
   });
 
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasLogo = logoPath != null && File(logoPath!).existsSync();
+
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
       appBar: AppBar(
@@ -350,7 +491,15 @@ class _ProviderDetailScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  Text("$title এর ব্যালেন্স", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                  if (hasLogo) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Image.file(File(logoPath!), width: 64, height: 64, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Text("$title এর ব্যালেন্স",
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
                   const SizedBox(height: 8),
                   Text("৳ ${balance.toStringAsFixed(0)}",
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: color)),
