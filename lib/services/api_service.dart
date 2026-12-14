@@ -717,6 +717,25 @@ class ApiService {
         'status': status,
       });
 
+  static Future<Map<String, dynamic>> updateTransaction({
+    required String rowIndex,
+    required String type,
+    required String amount,
+    required String note,
+    required String memberName,
+    required String date,
+  }) => _postData('updateTransaction', {
+        'rowIndex': rowIndex,
+        'type': type,
+        'amount': amount,
+        'note': note,
+        'memberName': memberName,
+        'date': date,
+      });
+
+  static Future<Map<String, dynamic>> deleteTransaction({required String rowIndex}) =>
+      _postData('deleteTransaction', {'rowIndex': rowIndex});
+
   static Future<Map<String, dynamic>> generateAutoDue() =>
       _postData('generateAutoDue', {});
 
