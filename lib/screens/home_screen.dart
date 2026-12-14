@@ -625,18 +625,28 @@ class HomeContentState extends State<HomeContent> {
         tempRecent = paidTransactions.take(100).toList();
         // 🔥 সাম্প্রতিক লেনদেনের ডেটা প্রস্তুত 🔥
 
-        // কিস্তিতে পণ্য থেকে বাস্তবে আদায় হওয়া টাকা অবশিষ্ট সঞ্চয়ে যোগ হবে।
-        // Down payment নয়; শুধু payment history-তে থাকা আদায় গণনা হবে।
+        // কিস্তিতে পণ্য: ডাউনপেমেন্ট + কিস্তি আদায় দুটোই মোট আদায়ে যোগ হবে।
+        // amount / Amount দুই কেসিং সাপোর্ট করা হয়েছে।
         final installmentPayments = installmentRes is Map && installmentRes['payments'] is List
             ? installmentRes['payments'] as List
             : const <dynamic>[];
-        final tempInstallmentCollected = installmentPayments.fold<double>(0, (sum, item) {
-          if (item is! Map) return sum;
-          final amount = double.tryParse(
-                '${item['Amount'] ?? 0}'.replaceAll(',', '').trim(),
+        double _readAmt(dynamic item) {
+          if (item is! Map) return 0;
+          return double.tryParse(
+                '${item['amount'] ?? item['Amount'] ?? 0}'.replaceAll(',', '').trim(),
               ) ?? 0;
-          return sum + amount;
+        }
+        final paymentsCollected = installmentPayments.fold<double>(0, (sum, item) => sum + _readAmt(item));
+        final contractsList = installmentRes is Map && installmentRes['contracts'] is List
+            ? installmentRes['contracts'] as List
+            : const <dynamic>[];
+        final downPaymentCollected = contractsList.fold<double>(0, (sum, item) {
+          if (item is! Map) return sum;
+          return sum + (double.tryParse(
+                '${item['downPayment'] ?? item['DownPayment'] ?? 0}'.replaceAll(',', '').trim(),
+              ) ?? 0);
         });
+        final tempInstallmentCollected = paymentsCollected + downPaymentCollected;
 
         double readCollectionAmount(dynamic value) =>
             double.tryParse('${value ?? 0}'.replaceAll(',', '').trim()) ?? 0;
@@ -721,8 +731,8 @@ class HomeContentState extends State<HomeContent> {
         ];
         final tempTotalCollection = tempCollectionItems.fold<double>(0, (sum, item) => sum + item.amount);
 
-        // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + সব মডিউলের মোট আদায়।
-        final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempTotalCollection;
+        // অবশিষ্ট জমা = মোট সঞ্চয় - চলমান মোট বিনিয়োগ + সব মডিউলের মোট আদায় - মোট খরচ।
+        final tempCashInHand = tempTotalSavings - tempTotalInvestment + tempTotalCollection - tempTotalExpenseAmount;
 
         setState(() {
           cashInHand = tempCashInHand;
