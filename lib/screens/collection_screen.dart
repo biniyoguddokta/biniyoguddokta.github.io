@@ -201,6 +201,52 @@ class _CollectionScreenState extends State<CollectionScreen> {
     }
   }
 
+  String _transactionId(Map tx) => (tx['rowIndex'] ?? tx['RowIndex'] ?? tx['id'] ?? tx['ID'] ?? tx['_docId'] ?? '').toString();
+
+  Future<void> _editDeposit(Map tx) async {
+    final id = _transactionId(tx);
+    if (!_isAdmin || id.isEmpty) return;
+    final amount = TextEditingController(text: (tx['Amount'] ?? tx['amount'] ?? '').toString());
+    final note = TextEditingController(text: (tx['Note'] ?? tx['note'] ?? '').toString());
+    DateTime date = DateTime.tryParse((tx['Date'] ?? tx['date'] ?? '').toString().split(' ').first) ?? DateTime.now();
+    final dateText = TextEditingController(text: DateFormat('yyyy-MM-dd').format(date));
+    final formKey = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('জমার তথ্য পরিবর্তন'),
+      content: Form(key: formKey, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextFormField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'জমার পরিমাণ (৳)'), validator: (v) => _number(v) <= 0 ? 'সঠিক পরিমাণ লিখুন' : null),
+        TextFormField(controller: dateText, readOnly: true, decoration: const InputDecoration(labelText: 'তারিখ', suffixIcon: Icon(Icons.calendar_month)), onTap: () async { final picked = await showDatePicker(context: dialogContext, initialDate: date, firstDate: DateTime(2020), lastDate: DateTime(2100)); if (picked != null) { date = picked; dateText.text = DateFormat('yyyy-MM-dd').format(date); } }),
+        TextFormField(controller: note, decoration: const InputDecoration(labelText: 'বিবরণ')),
+      ]))),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')), FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('সংরক্ষণ'))],
+    ));
+    if (ok != true) { amount.dispose(); note.dispose(); dateText.dispose(); return; }
+    try {
+      final result = await ApiService.updateTransaction(rowIndex: id, type: 'জমা', amount: amount.text.trim(), note: note.text.trim(), memberName: (tx['MemberName'] ?? '').toString(), date: dateText.text.trim());
+      if (result['status'] != 'success') throw Exception(result['message'] ?? 'আপডেট করা যায়নি');
+      ApiService.clearCache(); await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('জমার তথ্য আপডেট হয়েছে')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
+    amount.dispose(); note.dispose(); dateText.dispose();
+  }
+
+  Future<void> _deleteDeposit(Map tx) async {
+    final id = _transactionId(tx);
+    if (!_isAdmin || id.isEmpty) return;
+    final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('জমা মুছে ফেলবেন?'),
+      content: Text('${tx['MemberName'] ?? 'সদস্য'}-এর ৳${_number(tx['Amount']).toStringAsFixed(0)} জমার রেকর্ড স্থায়ীভাবে মুছে যাবে।'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')), FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('মুছে ফেলুন'))],
+    ));
+    if (confirm != true) return;
+    try {
+      final result = await ApiService.deleteTransaction(rowIndex: id);
+      if (result['status'] != 'success') throw Exception(result['message'] ?? 'মুছে ফেলা যায়নি');
+      ApiService.clearCache(); await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('জমার রেকর্ড মুছে ফেলা হয়েছে')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
+  }
+
   Widget _calendar() {
     final first = DateTime(_month.year, _month.month, 1);
     final days = DateTime(_month.year, _month.month + 1, 0).day;
@@ -495,6 +541,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                               Text(date, style: const TextStyle(fontSize: 11, color: Colors.black54)),
                             ])),
                             Text('৳ ${amount.toStringAsFixed(0)}', style: const TextStyle(color: _green, fontWeight: FontWeight.w900)),
+                            PopupMenuButton<String>(tooltip: 'অ্যাডমিন অপশন', onSelected: (value) { if (value == 'edit') _editDeposit(tx); if (value == 'delete') _deleteDeposit(tx); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('এডিট'), contentPadding: EdgeInsets.zero)), PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline, color: Colors.red), title: Text('ডিলিট', style: TextStyle(color: Colors.red)), contentPadding: EdgeInsets.zero))]),
                           ]),
                         );
                       }),
