@@ -28,6 +28,31 @@ class FirestoreBackendService {
     try { return Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null; }
     catch (_) { return false; }
   }
+
+  /// Trust the live Firestore role registry, never a client-side
+  /// SharedPreferences role or a hard-coded UID.
+  static Future<bool> _isCurrentUserAdmin() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    final role = await _db.collection('admin_roles').doc(user.uid).get();
+    return (role.data()?['role'] ?? '').toString().trim().toLowerCase() ==
+        'admin';
+  }
+
+  static Future<List<DocumentReference<Map<String, dynamic>>>>
+      _findMemberRefsByPhone(String phone) async {
+    final normalized = phone.trim();
+    final refs = <DocumentReference<Map<String, dynamic>>>[];
+    for (final collectionName in ['members', 'legacy_members']) {
+      final snapshot = await _db.collection(collectionName).limit(2000).get();
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final storedPhone = (data['phone'] ?? data['Phone'] ?? '').toString().trim();
+        if (storedPhone == normalized) refs.add(doc.reference);
+      }
+    }
+    return refs;
+  }
   static String _id(Map<String, dynamic> data) {
     for (final key in ['id', 'ID', 'MemberID', 'ContractID', 'PaymentID', 'ProductID', 'ExpenseID', 'RowIndex', 'rowIndex', 'contractId', 'paymentId', 'productId', 'expenseId', 'transactionId']) {
       final value = data[key]?.toString().trim() ?? '';
@@ -66,6 +91,25 @@ class FirestoreBackendService {
       }
     }
     return null;
+  }
+
+  /// Return every matching copy from the canonical and imported legacy
+  /// collections. Reads merge both collections, so deleting only the live
+  /// copy would make an imported legacy copy appear again on the next refresh.
+  static Future<List<DocumentReference<Map<String, dynamic>>>> _findRecords(
+    String collection, List<String> fields, String value, {String? legacyCollection}
+  ) async {
+    final matches = <String, DocumentReference<Map<String, dynamic>>>{};
+    for (final name in [collection, legacyCollection ?? 'legacy_$collection']) {
+      final snapshot = await _db.collection(name).limit(2000).get();
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final matchesId = doc.id == value ||
+            fields.any((field) => (data[field] ?? '').toString() == value);
+        if (matchesId) matches['${doc.reference.parent.path}/${doc.id}'] = doc.reference;
+      }
+    }
+    return matches.values.toList();
   }
 
   static Future<dynamic> get(String action) async {
@@ -210,7 +254,7 @@ class FirestoreBackendService {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) throw StateError('Firebase login session পাওয়া যায়নি।');
     if (action == 'deleteMember') {
-      if (uid != 'somiti_1400875900') throw StateError('শুধু অ্যাডমিন সদস্য মুছতে পারবেন।');
+      if (!await _isCurrentUserAdmin()) throw StateError('শুধু অ্যাডমিন সদস্য মুছতে পারবেন।');
       final phone = (data['phone'] ?? '').toString();
       final memberRef = await _findRecord('members', ['phone','Phone'], phone);
       if (memberRef == null) throw StateError('সদস্য পাওয়া যায়নি।');
@@ -218,6 +262,9 @@ class FirestoreBackendService {
       return {'status':'success','message':'সদস্যের Firestore প্রোফাইল মুছে ফেলা হয়েছে।'};
     }
     if (action == 'updateRole' || action == 'updateDesignation' || action == 'updatePin' || action == 'updateProfilePic' || action == 'updateMemberProfile') {
+      if (action == 'updateRole' && !await _isCurrentUserAdmin()) {
+        throw StateError('শুধু অ্যাডমিন অন্য সদস্যের Role পরিবর্তন করতে পারবেন।');
+      }
       final phone = (data['phone'] ?? '').toString();
       final memberRef = await _findRecord('members', ['phone','Phone'], phone);
       if (memberRef == null) throw StateError('সদস্য পাওয়া যায়নি।');
@@ -257,10 +304,47 @@ class FirestoreBackendService {
           }
         }
       }
-      await memberRef.set(patch, SetOptions(merge: true));
+      if (action == 'updateRole') {
+        // The login Worker reads legacy_members, while the app reads members.
+        // Keep both copies synchronized so promotion/removal takes effect
+        // at the next login for every member.
+        final refs = await _findMemberRefsByPhone(phone);
+        if (refs.isEmpty) throw StateError('সদস্যের রেকর্ড পাওয়া যায়নি।');
+        final normalizedPhone = phone.replaceAll(RegExp(r'\D'), '')
+            .replaceFirst(RegExp(r'^0+'), '');
+        if (normalizedPhone.isEmpty) {
+          throw StateError('সদস্যের বৈধ মোবাইল নম্বর পাওয়া যায়নি।');
+        }
+        final requestedRole =
+            (data['newRole'] ?? 'Member').toString().trim().toLowerCase();
+        final normalizedRole =
+            requestedRole == 'admin' || requestedRole == 'administrator'
+                ? 'admin'
+                : 'member';
+        final batch = _db.batch();
+        for (final ref in refs) {
+          batch.set(ref, patch, SetOptions(merge: true));
+        }
+        batch.set(
+          _db.collection('admin_roles').doc('somiti_$normalizedPhone'),
+          {
+            'uid': 'somiti_$normalizedPhone',
+            'role': normalizedRole,
+            'isAdmin': normalizedRole == 'admin',
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        await batch.commit();
+      } else {
+        await memberRef.set(patch, SetOptions(merge: true));
+      }
       return {'status': 'success', 'message': 'তথ্য আপডেট হয়েছে।'};
     }
     if (action == 'updateTransactionStatus') {
+      if (!await _isCurrentUserAdmin()) {
+        throw StateError('শুধু অ্যাডমিন লেনদেনের অবস্থা পরিবর্তন করতে পারবেন।');
+      }
       final row = data['rowIndex']?.toString() ?? '';
       final ref = await _findRecord('transactions', ['rowIndex','RowIndex','id','ID'], row);
       if (ref == null) throw StateError('লেনদেন পাওয়া যায়নি।');
@@ -268,18 +352,25 @@ class FirestoreBackendService {
       return {'status': 'success'};
     }
     if (action == 'updateTransaction' || action == 'deleteTransaction') {
-      if (uid != 'somiti_1400875900') throw StateError('শুধু অ্যাডমিন লেনদেন পরিবর্তন বা মুছতে পারবেন।');
+      if (!await _isCurrentUserAdmin()) throw StateError('শুধু অ্যাডমিন লেনদেন পরিবর্তন বা মুছতে পারবেন।');
       final row = (data['rowIndex'] ?? '').toString().trim();
       if (row.isEmpty) throw StateError('লেনদেনের ID পাওয়া যায়নি।');
-      final ref = await _findRecord('transactions', ['rowIndex','RowIndex','id','ID'], row);
-      if (ref == null) throw StateError('লেনদেন পাওয়া যায়নি। তালিকা রিফ্রেশ করুন।');
-      final current = (await ref.get()).data() ?? <String, dynamic>{};
-      final currentType = (current['Type'] ?? current['type'] ?? '').toString().trim();
+      final refs = await _findRecords('transactions', ['rowIndex','RowIndex','id','ID'], row);
+      if (refs.isEmpty) throw StateError('লেনদেন পাওয়া যায়নি। তালিকা রিফ্রেশ করুন।');
+      Map<String, dynamic>? current;
+      // Prefer the canonical copy when present; otherwise validate the legacy copy.
+      for (final ref in refs) {
+        final data = (await ref.get()).data();
+        if (data != null) { current = data; if (ref.parent.id == 'transactions') break; }
+      }
+      final currentType = (current?['Type'] ?? current?['type'] ?? '').toString().trim();
       if (currentType != 'জমা' && currentType != 'খরচ' && currentType != 'ব্যয়' && currentType != 'ব্যয়') {
         throw StateError('শুধু জমা ও খরচের তথ্য পরিবর্তন করা যাবে।');
       }
       if (action == 'deleteTransaction') {
-        await ref.delete();
+        final batch = _db.batch();
+        for (final ref in refs) { batch.delete(ref); }
+        await batch.commit();
         return {'status': 'success', 'message': 'লেনদেন মুছে ফেলা হয়েছে।'};
       }
       final amount = (data['amount'] ?? '').toString().trim();
@@ -292,12 +383,17 @@ class FirestoreBackendService {
         'date': (data['date'] ?? '').toString(), 'Date': (data['date'] ?? '').toString(),
         'updatedBy': uid, 'updatedAt': FieldValue.serverTimestamp(),
       };
-      await ref.update(patch);
+      final batch = _db.batch();
+      for (final ref in refs) { batch.update(ref, patch); }
+      await batch.commit();
       return {'status': 'success', 'message': 'লেনদেনের তথ্য আপডেট হয়েছে।'};
     }
     if (action.startsWith('installment')) return _installment(action, data, uid);
     final collection = _writeCollections[action];
     if (collection != null) {
+      if (action == 'addTransaction' && !await _isCurrentUserAdmin()) {
+        throw StateError('শুধু অ্যাডমিন নতুন আর্থিক লেনদেন যোগ করতে পারবেন।');
+      }
       final record = Map<String, dynamic>.from(data)..remove('token');
       if (action == 'addMember') {
         record.remove('pin'); record.remove('PIN'); record.remove('Pin');
