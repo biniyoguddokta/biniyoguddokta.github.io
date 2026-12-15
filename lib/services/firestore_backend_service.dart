@@ -53,12 +53,38 @@ class FirestoreBackendService {
         .replaceFirst(RegExp(r'^0+'), '');
     if (normalizedPhone.isEmpty) return false;
 
-    final role = await _db
+    final roleDoc = await _db
         .collection('admin_roles')
         .doc('somiti_$normalizedPhone')
         .get();
-    return (role.data()?['role'] ?? '').toString().trim().toLowerCase() ==
-        'admin';
+    final registryRole =
+        (roleDoc.data()?['role'] ?? '').toString().trim().toLowerCase();
+    if (registryRole == 'admin') return true;
+    if (roleDoc.exists) {
+      // admin_roles doc exists and explicitly says this user is not admin —
+      // trust the registry and stop here.
+      return false;
+    }
+
+    // Fallback: `admin_roles` entries are only created the first time
+    // someone runs "Change Role" (updateRole) on an account. Accounts that
+    // were made admin directly in `members` (e.g. during the Firestore
+    // migration, or edited straight in the console) never got a registry
+    // entry, so re-check the member's own role field by phone before
+    // concluding they are not admin.
+    final memberRef = await _findRecord(
+      'members',
+      ['phone', 'Phone'],
+      rawPhone.trim(),
+    );
+    if (memberRef == null) return false;
+    final memberData = (await memberRef.get()).data();
+    final memberRole =
+        (memberData?['role'] ?? memberData?['Role'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+    return memberRole == 'admin' || memberRole == 'administrator';
   }
 
   static Future<List<DocumentReference<Map<String, dynamic>>>>
