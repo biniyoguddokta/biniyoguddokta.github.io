@@ -27,8 +27,11 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   static const Color _green = Color(0xFF159B68);
   static const Color _canvas = Color(0xFFF3F6FB);
 
-  // Admin permission is retained: only Admin can add a new transaction.
-  bool get isAdmin => currentUserRole.trim().toLowerCase() == 'admin';
+  // Admin-only controls are available on the deposit list.
+  bool get isAdmin => currentUserRole.trim().toLowerCase() == 'admin' ||
+      currentUserRole.trim().toLowerCase() == 'administrator';
+
+  bool get _canManageDeposits => isAdmin && widget.type.trim() == 'জমা';
 
   @override
   void initState() {
@@ -95,6 +98,176 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     );
 
     if (mounted) await _fetchData();
+  }
+
+  String? _rowIndex(dynamic tx) {
+    if (tx is! Map) return null;
+    final value = tx['rowIndex'] ?? tx['RowIndex'] ?? tx['_rowIndex'] ??
+        tx['rowNumber'] ?? tx['RowNumber'] ?? tx['SheetRow'] ?? tx['sheetRow'];
+    final result = value?.toString().trim();
+    return result == null || result.isEmpty ? null : result;
+  }
+
+  bool _requestSucceeded(Map<String, dynamic> result) =>
+      result['status']?.toString().toLowerCase() == 'success' ||
+      result['success'] == true;
+
+  Future<void> _showRecordActions(dynamic tx) async {
+    if (!_canManageDeposits) return;
+    final rowIndex = _rowIndex(tx);
+    if (rowIndex == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('এই রেকর্ডের RowIndex পাওয়া যায়নি। আপডেট/ডিলিট করা যাচ্ছে না।')),
+      );
+      return;
+    }
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 42, height: 4, decoration: BoxDecoration(
+                color: Colors.black12, borderRadius: BorderRadius.circular(8),
+              )),
+              const SizedBox(height: 15),
+              ListTile(
+                leading: const Icon(Icons.edit_rounded, color: _navy),
+                title: const Text('জমার তথ্য এডিট করুন', style: TextStyle(fontWeight: FontWeight.w700)),
+                onTap: () => Navigator.pop(sheetContext, 'edit'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                title: const Text('জমার রেকর্ড ডিলিট করুন', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                onTap: () => Navigator.pop(sheetContext, 'delete'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted || action == null) return;
+    if (action == 'edit') {
+      await _editTransaction(tx, rowIndex);
+    } else if (action == 'delete') {
+      await _deleteTransaction(rowIndex);
+    }
+  }
+
+  Future<void> _editTransaction(dynamic tx, String rowIndex) async {
+    if (tx is! Map) return;
+    final amountController = TextEditingController(text: _amount(tx['Amount']).toStringAsFixed(2).replaceAll(RegExp(r'\.00$'), ''));
+    final memberController = TextEditingController(text: (tx['MemberName'] ?? '').toString());
+    final noteController = TextEditingController(text: (tx['Note'] ?? '').toString());
+    final dateController = TextEditingController(text: (tx['Date'] ?? '').toString().split(' ').first);
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('জমার তথ্য এডিট', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: memberController, decoration: const InputDecoration(labelText: 'সদস্যের নাম', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'জমার পরিমাণ', prefixText: '৳ ', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: noteController, decoration: const InputDecoration(labelText: 'বিবরণ / নোট', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(
+                controller: dateController,
+                readOnly: true,
+                decoration: const InputDecoration(labelText: 'তারিখ', suffixIcon: Icon(Icons.calendar_month), border: OutlineInputBorder()),
+                onTap: () async {
+                  final initial = DateTime.tryParse(dateController.text) ?? DateTime.now();
+                  final picked = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime(2000), lastDate: DateTime(2100));
+                  if (picked != null) dateController.text = '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                },
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(dialogContext), child: const Text('বাতিল')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+              onPressed: saving ? null : () async {
+                final amount = double.tryParse(amountController.text.trim().replaceAll(',', ''));
+                if (memberController.text.trim().isEmpty || amount == null || amount <= 0 || DateTime.tryParse(dateController.text.trim()) == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সদস্যের নাম, সঠিক পরিমাণ ও তারিখ দিন।')));
+                  return;
+                }
+                setDialogState(() => saving = true);
+                try {
+                  final result = await ApiService.updateTransaction(
+                    rowIndex: rowIndex,
+                    type: widget.type,
+                    amount: amount.toString(),
+                    note: noteController.text.trim(),
+                    memberName: memberController.text.trim(),
+                    date: dateController.text.trim(),
+                  );
+                  if (!mounted) return;
+                  if (_requestSucceeded(result)) {
+                    Navigator.pop(dialogContext);
+                    ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('জমার তথ্য আপডেট হয়েছে।')));
+                    await _fetchData();
+                  } else {
+                    setDialogState(() => saving = false);
+                    ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text(result['message']?.toString() ?? 'আপডেট করা যায়নি।')));
+                  }
+                } catch (e) {
+                  if (mounted) setDialogState(() => saving = false);
+                  ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('আপডেট ব্যর্থ: $e')));
+                }
+              },
+              child: saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('আপডেট করুন'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountController.dispose();
+    memberController.dispose();
+    noteController.dispose();
+    dateController.dispose();
+  }
+
+  Future<void> _deleteTransaction(String rowIndex) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('জমার রেকর্ড ডিলিট করবেন?'),
+        content: const Text('ডিলিট করলে এই জমার রেকর্ড স্থায়ীভাবে মুছে যাবে।'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
+          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ডিলিট করুন')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final result = await ApiService.deleteTransaction(rowIndex: rowIndex);
+      if (!mounted) return;
+      if (_requestSucceeded(result)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('জমার রেকর্ড ডিলিট হয়েছে।')));
+        await _fetchData();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message']?.toString() ?? 'ডিলিট করা যায়নি।')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ডিলিট ব্যর্থ: $e')));
+    }
   }
 
   String _monthKey(dynamic tx) {
@@ -286,7 +459,10 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     final note = (map['Note'] ?? '').toString().trim();
     final amount = _amount(map['Amount']);
 
-    return Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: _canManageDeposits ? () => _showRecordActions(tx) : null,
+      child: Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
@@ -368,6 +544,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
