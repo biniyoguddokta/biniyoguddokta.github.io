@@ -247,6 +247,30 @@ class _CollectionScreenState extends State<CollectionScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')))); }
   }
 
+  Future<void> _showDepositActions(Map tx) async {
+    if (!_isAdmin) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('এডিট করুন'),
+            onTap: () => Navigator.pop(sheetContext, 'edit'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.red),
+            title: const Text('ডিলিট করুন', style: TextStyle(color: Colors.red)),
+            onTap: () => Navigator.pop(sheetContext, 'delete'),
+          ),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'edit') await _editDeposit(tx);
+    if (action == 'delete') await _deleteDeposit(tx);
+  }
+
   Widget _calendar() {
     final first = DateTime(_month.year, _month.month, 1);
     final days = DateTime(_month.year, _month.month + 1, 0).day;
@@ -529,20 +553,22 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       ...deposits.map((tx) {
                         final amount = _number(tx['Amount']);
                         final date = (tx['Date'] ?? '').toString().split(' ').first;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(13),
-                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)),
-                          child: Row(children: [
-                            const CircleAvatar(backgroundColor: Color(0xFFE7F7EF), child: Icon(Icons.person_rounded, color: _green)),
-                            const SizedBox(width: 10),
-                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text((tx['MemberName'] ?? 'সদস্য').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-                              Text(date, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                            ])),
-                            Text('৳ ${amount.toStringAsFixed(0)}', style: const TextStyle(color: _green, fontWeight: FontWeight.w900)),
-                            PopupMenuButton<String>(tooltip: 'অ্যাডমিন অপশন', onSelected: (value) { if (value == 'edit') _editDeposit(tx); if (value == 'delete') _deleteDeposit(tx); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('এডিট'), contentPadding: EdgeInsets.zero)), PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline, color: Colors.red), title: Text('ডিলিট', style: TextStyle(color: Colors.red)), contentPadding: EdgeInsets.zero))]),
-                          ]),
+                        return GestureDetector(
+                          onLongPress: _isAdmin ? () => _showDepositActions(tx) : null,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(13),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)),
+                            child: Row(children: [
+                              const CircleAvatar(backgroundColor: Color(0xFFE7F7EF), child: Icon(Icons.person_rounded, color: _green)),
+                              const SizedBox(width: 10),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text((tx['MemberName'] ?? 'সদস্য').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                                Text(date, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                              ])),
+                              Text('৳ ${amount.toStringAsFixed(0)}', style: const TextStyle(color: _green, fontWeight: FontWeight.w900)),
+                            ]),
+                          ),
                         );
                       }),
                     const SizedBox(height: 12),
