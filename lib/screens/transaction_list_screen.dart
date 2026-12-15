@@ -31,7 +31,13 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
   bool get isAdmin => currentUserRole.trim().toLowerCase() == 'admin' ||
       currentUserRole.trim().toLowerCase() == 'administrator';
 
-  bool get _canManageDeposits => isAdmin && widget.type.trim() == 'জমা';
+  bool get _canManageTransactions =>
+      isAdmin && ['জমা', 'খরচ'].contains(widget.type.trim());
+
+  String get _typeLabel => widget.type.trim().isEmpty ? 'লেনদেন' : widget.type.trim();
+  Color get _completedColor => _typeLabel == 'খরচ'
+      ? const Color(0xFFE58A8A)
+      : _green;
 
   @override
   void initState() {
@@ -113,7 +119,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       result['success'] == true;
 
   Future<void> _showRecordActions(dynamic tx) async {
-    if (!_canManageDeposits) return;
+    if (!_canManageTransactions) return;
     final rowIndex = _rowIndex(tx);
     if (rowIndex == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -140,12 +146,12 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
               const SizedBox(height: 15),
               ListTile(
                 leading: const Icon(Icons.edit_rounded, color: _navy),
-                title: const Text('জমার তথ্য এডিট করুন', style: TextStyle(fontWeight: FontWeight.w700)),
+                title: Text('${_typeLabel}র তথ্য এডিট করুন', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () => Navigator.pop(sheetContext, 'edit'),
               ),
               ListTile(
                 leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-                title: const Text('জমার রেকর্ড ডিলিট করুন', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                title: Text('${_typeLabel}র রেকর্ড ডিলিট করুন', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
                 onTap: () => Navigator.pop(sheetContext, 'delete'),
               ),
             ],
@@ -176,12 +182,12 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('জমার তথ্য এডিট', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+          title: Text('${_typeLabel}র তথ্য এডিট', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(controller: memberController, decoration: const InputDecoration(labelText: 'সদস্যের নাম', border: OutlineInputBorder())),
               const SizedBox(height: 12),
-              TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'জমার পরিমাণ', prefixText: '৳ ', border: OutlineInputBorder())),
+              TextField(controller: amountController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: '${_typeLabel}র পরিমাণ', prefixText: '৳ ', border: OutlineInputBorder())),
               const SizedBox(height: 12),
               TextField(controller: noteController, decoration: const InputDecoration(labelText: 'বিবরণ / নোট', border: OutlineInputBorder())),
               const SizedBox(height: 12),
@@ -220,7 +226,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                   if (!mounted) return;
                   if (_requestSucceeded(result)) {
                     Navigator.pop(dialogContext);
-                    ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('জমার তথ্য আপডেট হয়েছে।')));
+                    ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('${_typeLabel}র তথ্য আপডেট হয়েছে।')));
                     await _fetchData();
                   } else {
                     setDialogState(() => saving = false);
@@ -247,8 +253,8 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('জমার রেকর্ড ডিলিট করবেন?'),
-        content: const Text('ডিলিট করলে এই জমার রেকর্ড স্থায়ীভাবে মুছে যাবে।'),
+        title: Text('${_typeLabel}র রেকর্ড ডিলিট করবেন?'),
+        content: Text('ডিলিট করলে এই ${_typeLabel}র রেকর্ড স্থায়ীভাবে মুছে যাবে.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('বাতিল')),
           ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white), onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ডিলিট করুন')),
@@ -260,7 +266,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
       final result = await ApiService.deleteTransaction(rowIndex: rowIndex);
       if (!mounted) return;
       if (_requestSucceeded(result)) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('জমার রেকর্ড ডিলিট হয়েছে।')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${_typeLabel}র রেকর্ড ডিলিট হয়েছে।')));
         await _fetchData();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message']?.toString() ?? 'ডিলিট করা যায়নি।')));
@@ -461,7 +467,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onLongPress: _canManageDeposits ? () => _showRecordActions(tx) : null,
+      onLongPress: _canManageTransactions ? () => _showRecordActions(tx) : null,
       child: Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -537,7 +543,7 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                 style: TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
-                  color: paid ? _green : const Color(0xFFDA8A22),
+                  color: paid ? _completedColor : const Color(0xFFDA8A22),
                 ),
               ),
             ],
