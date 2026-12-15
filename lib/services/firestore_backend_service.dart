@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Firestore data gateway. Imported legacy_* collections are read-only source
 /// snapshots; all new writes go to canonical collections.
@@ -29,18 +30,24 @@ class FirestoreBackendService {
     catch (_) { return false; }
   }
 
-  /// Trust the live Firestore role registry, never a client-side
-  /// SharedPreferences role or a hard-coded UID.
+  /// Trust the live Firestore role registry, never a client-side cached
+  /// role string or a hard-coded UID.
   ///
   /// Role documents are keyed by normalized phone number
   /// (`admin_roles/somiti_<normalizedPhone>`), matching how `updateRole`
-  /// writes them below — so the admin check here looks up by the current
-  /// user's phone number instead of their Firebase Auth UID.
+  /// writes them below. This app signs in with a custom token minted by a
+  /// Cloudflare Worker from Phone+PIN login, so
+  /// `FirebaseAuth.instance.currentUser.phoneNumber` is never populated
+  /// (that field only fills in for Firebase's own Phone/OTP auth) and the
+  /// Auth `uid` is not guaranteed to match the `somiti_<phone>` doc id
+  /// either. The phone number saved to SharedPreferences at login time
+  /// (`userPhone`, see ApiService.login) is the reliable source instead.
   static Future<bool> _isCurrentUserAdmin() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
 
-    final rawPhone = (user.phoneNumber ?? '').toString();
+    final prefs = await SharedPreferences.getInstance();
+    final rawPhone = (prefs.getString('userPhone') ?? '').toString();
     final normalizedPhone = rawPhone
         .replaceAll(RegExp(r'\D'), '')
         .replaceFirst(RegExp(r'^0+'), '');
