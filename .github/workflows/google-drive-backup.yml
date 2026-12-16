@@ -1,0 +1,219 @@
+
+name: Daily Google Drive Project Backup
+
+on:
+  schedule:
+    # Bangladesh time: Every day at 12:00 AM
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: google-drive-project-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout complete project
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Create project ZIP
+        run: |
+          python - <<'PY'
+          import os
+          import zipfile
+          from datetime import datetime, timezone
+
+          repo = os.getcwd()
+          stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S_UTC")
+          output = f"Flutter_Project_Backup_{stamp}.zip"
+
+          excluded_dirs = {
+              ".git", ".dart_tool", "build", ".idea", ".gradle",
+              ".flutter-plugins", ".flutter-plugins-dependencies",
+              "__pycache__", ".pytest_cache"
+          }
+
+          with zipfile.ZipFile(
+              output, "w",
+              compression=zipfile.ZIP_DEFLATED,
+              compresslevel=6
+          ) as archive:
+              for root, dirs, files in os.walk(repo):
+                  dirs[:] = sorted(
+                      d for d in dirs if d not in excluded_dirs
+                  )
+
+                  for filename in sorted(files):
+                      if filename.lower().endswith(".zip"):
+                          continue
+
+                      full_path = os.path.join(root, filename)
+                      rel_path = os.path.relpath(full_path, repo)
+
+                      if rel_path != output:
+                          archive.write(full_path, rel_path)
+
+          print(f"Created {output} ({os.path.getsize(output)} bytes)")
+          PY
+
+      - name: Install Python dependency
+        run: python -m pip install --quiet requests
+
+      - name: Upload ZIP and keep latest five backups
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import requests
+          from pathlib import Path
+
+          required = [
+              "GOOGLE_CLIENT_ID",
+              "GOOGLE_CLIENT_SECRET",
+              "GOOGLE_REFRESH_TOKEN",
+              "GOOGLE_DRIVE_FOLDER_ID",
+          ]
+
+          missing = [
+              key for key in required
+              if not os.environ.get(key)
+          ]
+
+          if missing:
+              sys.exit(
+                  "Missing GitHub Secrets: " + ", ".join(missing)
+              )
+
+          token_response = requests.post(
+              "https://oauth2.googleapis.com/token",
+              data={
+                  "client_id": os.environ["GOOGLE_CLIENT_ID"],
+                  "client_secret": os.environ["GOOGLE_CLIENT_SECRET"],
+                  "refresh_token": os.environ["GOOGLE_REFRESH_TOKEN"],
+                  "grant_type": "refresh_token",
+              },
+              timeout=30,
+          )
+          token_response.raise_for_status()
+
+          access_token = token_response.json()["access_token"]
+          headers = {
+              "Authorization": f"Bearer {access_token}"
+          }
+
+          folder_id = os.environ["GOOGLE_DRIVE_FOLDER_ID"]
+
+          zip_files = sorted(
+              Path(".").glob("Flutter_Project_Backup_*.zip")
+          )
+
+          if not zip_files:
+              sys.exit("Backup ZIP not found.")
+
+          zip_path = zip_files[-1]
+          filename = zip_path.name
+
+          metadata = {
+              "name": filename,
+              "mimeType": "application/zip",
+              "parents": [folder_id],
+          }
+
+          with zip_path.open("rb") as file_handle:
+              upload_response = requests.post(
+                  "https://www.googleapis.com/upload/drive/v3/files",
+                  params={
+                      "uploadType": "multipart",
+                      "fields": "id,name,createdTime",
+                  },
+                  headers=headers,
+                  files={
+                      "metadata": (
+                          None,
+                          json.dumps(metadata),
+                          "application/json; charset=UTF-8",
+                      ),
+                      "file": (
+                          filename,
+                          file_handle,
+                          "application/zip",
+                      ),
+                  },
+                  timeout=600,
+              )
+
+          upload_response.raise_for_status()
+          uploaded = upload_response.json()
+
+          print(
+              f"Uploaded: {uploaded.get('name')} "
+              f"(ID: {uploaded.get('id')})"
+          )
+
+          query = (
+              f"'{folder_id}' in parents and trashed = false "
+              "and name contains 'Flutter_Project_Backup_'"
+          )
+
+          list_response = requests.get(
+              "https://www.googleapis.com/drive/v3/files",
+              headers=headers,
+              params={
+                  "q": query,
+                  "pageSize": 1000,
+                  "orderBy": "createdTime desc",
+                  "fields": "files(id,name,createdTime),nextPageToken",
+              },
+              timeout=60,
+          )
+
+          list_response.raise_for_status()
+
+          backups = [
+              item
+              for item in list_response.json().get("files", [])
+              if item.get("name", "").startswith(
+                  "Flutter_Project_Backup_"
+              )
+              and item.get("name", "").endswith(".zip")
+          ]
+
+          backups.sort(
+              key=lambda item: item.get("createdTime", ""),
+              reverse=True,
+          )
+
+          for old_backup in backups[5:]:
+              delete_response = requests.delete(
+                  "https://www.googleapis.com/drive/v3/files/"
+                  + old_backup["id"],
+                  headers=headers,
+                  timeout=60,
+              )
+
+              delete_response.raise_for_status()
+
+              print(
+                  "Deleted old backup: "
+                  + old_backup["name"]
+              )
+
+          print(
+              "Backup complete. Latest five backups are retained."
+          )
+          PY
