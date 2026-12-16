@@ -358,9 +358,11 @@ class HomeContentState extends State<HomeContent> {
     }
 
     try {
+      // সদস্য বা লেনদেনের কোনো একটি Read Permission/Network error হলে
+      // পুরো Home dashboard যেন Access Denied অবস্থায় আটকে না যায়।
       final results = await Future.wait<dynamic>([
-        ApiService.getTransactions(),
-        ApiService.getAllMembers(),
+        ApiService.getTransactions().catchError((_) => <dynamic>[]),
+        ApiService.getAllMembers().catchError((_) => <dynamic>[]),
         ApiService.getInvestments().catchError((_) => null),
         ApiService.getInstallmentData().catchError((_) => null),
         LossProjectService.load(),
