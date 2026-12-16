@@ -224,6 +224,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
             final txMember = (tx['MemberName'] ??
                     tx['memberName'] ??
+                    tx['member_name'] ??
                     '')
                 .toString()
                 .trim()
@@ -241,13 +242,19 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     tx['status'] ??
                     'Paid')
                 .toString()
-                .trim();
+                .trim()
+                .toLowerCase();
+
+            final normalizedType = txType.toLowerCase();
+            final normalizedDate = txDate.length >= 7
+                ? txDate.substring(0, 7)
+                : txDate;
 
             return txMember ==
                     _selectedMember!.trim().toLowerCase() &&
-                txType == 'জমা' &&
-                txStatus.toLowerCase() == 'paid' &&
-                txDate.contains(selectedMonth);
+                normalizedType == 'জমা' &&
+                (txStatus == 'paid' || txStatus == 'পরিশোধিত') &&
+                normalizedDate == selectedMonth;
           });
 
           if (hasDeposited) {
