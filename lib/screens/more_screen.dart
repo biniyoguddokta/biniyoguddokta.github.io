@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
@@ -54,8 +56,6 @@ class _MoreScreenState extends State<MoreScreen> {
   bool isLoadingStats = true;
   bool isUploading = false;
   bool isSavingSocial = false;
-  bool _showInvestment = false;
-
   double totalDeposit = 0;
   double myProfitShare = 0;
   double myIncome = 0;
@@ -726,6 +726,14 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
   Future<void> _downloadStatement({required bool organization}) async {
+    if (organization && !_isAdmin) {
+      _showMessage(
+        'সম্পূর্ণ সংগঠনের হিসাব শুধু অ্যাডমিন ডাউনলোড করতে পারবেন।',
+        isError: true,
+      );
+      return;
+    }
+
     final all = organization
         ? await ApiService.getTransactions()
         : myTransactions;
@@ -813,14 +821,17 @@ class _MoreScreenState extends State<MoreScreen> {
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {
-                    Navigator.pop(dialogContext);
-
                     final selected = _filterStatementRows(rows, period);
                     final table = <List<String>>[
                       ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
                     ];
 
-                    for (final tx in selected) {
+                    // খুব বড় PDF এ ক্র্যাশ এড়াতে সর্বোচ্চ 500 সারি
+                    final limited = selected.length > 500
+                        ? selected.sublist(0, 500)
+                        : selected;
+
+                    for (final tx in limited) {
                       table.add([
                         '${tx['Date'] ?? tx['date'] ?? ''}\n'
                             '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
@@ -833,19 +844,47 @@ class _MoreScreenState extends State<MoreScreen> {
                         '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
 
                     try {
+                      if (dialogContext.mounted) {
+                        showDialog<void>(
+                          context: dialogContext,
+                          barrierDismissible: false,
+                          builder: (_) => const Center(
+                            child: Card(
+                              child: Padding(
+                                padding: EdgeInsets.all(20),
+                                child: CircularProgressIndicator(),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
                       final doc = await PdfDocumentService.create(
                         type: 'statement',
                         title: title,
                         rows: table,
                       );
 
-                      // Share sheet থেকে Save to device / Drive নির্বাচন করা যাবে।
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext); // loading
+                        Navigator.pop(dialogContext); // period dialog
+                      }
+
                       await PdfDocumentService.share(doc);
 
                       if (mounted) {
-                        _showMessage('PDF তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।');
+                        final extra = selected.length > 500
+                            ? ' (প্রথম ৫০০ সারি)'
+                            : '';
+                        _showMessage(
+                          'PDF তৈরি হয়েছে$extra। শেয়ার মেনু থেকে Save করুন।',
+                        );
                       }
                     } catch (e) {
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext, rootNavigator: true)
+                            .pop(); // try close loading
+                      }
                       if (mounted) {
                         _showMessage(
                           'PDF তৈরি করা যায়নি: $e',
@@ -902,154 +941,650 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
   Future<void> _shareStatementPng(List<Map> rows, String title) async {
-    final boundaryKey = GlobalKey();
-
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 620,
-            height: 420,
-            child: SingleChildScrollView(
-              child: RepaintBoundary(
-                key: boundaryKey,
-                child: Material(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
+      // খুব বড় তালিকায় single image fail হয় — খণ্ডে ভাগ
+      const chunkSize = 40;
+      final chunks = <List<Map>>[];
+      if (rows.isEmpty) {
+        chunks.add(<Map>[]);
+      } else {
+        for (var i = 0; i < rows.length; i += chunkSize) {
+          final endIdx = (i + chunkSize < rows.length) ? i + chunkSize : rows.length;
+          chunks.add(rows.sublist(i, endIdx));
+        }
+      }
+
+      final files = <XFile>[];
+      final tempDir = await getTemporaryDirectory();
+
+      for (var c = 0; c < chunks.length; c++) {
+        final chunk = chunks[c];
+        final boundaryKey = GlobalKey();
+        final pageTitle = chunks.length == 1
+            ? title
+            : '$title (${c + 1}/${chunks.length})';
+
+        if (!mounted) return;
+
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) {
+            // এক ফ্রেম রেন্ডারের পর অটো ক্যাপচার
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              try {
+                await Future<void>.delayed(const Duration(milliseconds: 120));
+                await WidgetsBinding.instance.endOfFrame;
+
+                final render =
+                    boundaryKey.currentContext?.findRenderObject();
+                if (render is! RenderRepaintBoundary) {
+                  throw Exception('PNG preview unavailable');
+                }
+
+                // বড় কন্টেন্টে 2.5 প্রায়ই fail — 1.8 ব্যবহার
+                final image = await render.toImage(pixelRatio: 1.8);
+                final data = await image.toByteData(
+                  format: ui.ImageByteFormat.png,
+                );
+                if (data == null) {
+                  throw Exception('PNG encode failed');
+                }
+
+                final bytes = data.buffer.asUint8List();
+                final filePath =
+                    '${tempDir.path}/statement_${DateTime.now().millisecondsSinceEpoch}_$c.png';
+                final file = File(filePath);
+                await file.writeAsBytes(bytes, flush: true);
+                files.add(XFile(filePath, mimeType: 'image/png'));
+
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+              } catch (e) {
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+                if (mounted) {
+                  _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
+                }
+              }
+            });
+
+            return AlertDialog(
+              contentPadding: const EdgeInsets.all(12),
+              content: SingleChildScrollView(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(16),
+                    width: 360,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         const Text(
                           'বিনিয়োগ উদ্যোক্তা',
-                          textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.darkGreen,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.text,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0B3D2E),
                           ),
                         ),
-                        const Divider(height: 24),
-                        ...rows.map(
-                          (tx) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 7),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${tx['Date'] ?? tx['date'] ?? ''}\n'
-                                    '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.text,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
-                                    '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
-                                    textAlign: TextAlign.end,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.text,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const Divider(height: 1),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 4),
                         Text(
-                          'তৈরির তারিখ: ${DateTime.now()}',
+                          pageTitle,
                           style: const TextStyle(
-                            fontSize: 10,
-                            color: Colors.grey,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        const Divider(height: 1),
+                        const SizedBox(height: 8),
+                        if (chunk.isEmpty)
+                          const Text(
+                            'এই সময়ে কোনো লেনদেন নেই।',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          )
+                        else
+                          ...chunk.map((tx) {
+                            final date =
+                                (tx['Date'] ?? tx['date'] ?? '').toString();
+                            final member = (tx['MemberName'] ??
+                                    tx['memberName'] ??
+                                    '')
+                                .toString();
+                            final type = (tx['Type'] ??
+                                    tx['type'] ??
+                                    tx['Note'] ??
+                                    tx['note'] ??
+                                    '')
+                                .toString();
+                            final amount = (tx['Amount'] ??
+                                    tx['amount'] ??
+                                    0)
+                                .toString();
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$date  •  $member',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    '$type  •  ৳ $amount',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('বন্ধ'),
-            ),
-            ElevatedButton.icon(
-              onPressed: () async {
-                try {
-                  await WidgetsBinding.instance.endOfFrame;
+            );
+          },
+        );
+      }
 
-                  final render =
-                      boundaryKey.currentContext?.findRenderObject();
+      if (files.isEmpty) {
+        if (mounted) {
+          _showMessage('PNG তৈরি করা যায়নি।', isError: true);
+        }
+        return;
+      }
 
-                  if (render is! RenderRepaintBoundary) {
-                    throw Exception('PNG preview unavailable');
-                  }
-
-                  final image = await render.toImage(pixelRatio: 2.5);
-                  final data = await image.toByteData(
-                    format: ui.ImageByteFormat.png,
-                  );
-
-                  if (data == null) {
-                    throw Exception('PNG encode failed');
-                  }
-
-                  final bytes = data.buffer.asUint8List();
-
-                  if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext);
-                  }
-
-                  await Share.shareXFiles(
-                    [
-                      XFile.fromData(
-                        bytes,
-                        mimeType: 'image/png',
-                        name:
-                            'statement_${DateTime.now().millisecondsSinceEpoch}.png',
-                      ),
-                    ],
-                    text: title,
-                  );
-                } catch (e) {
-                  if (mounted) {
-                    _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
-                  }
-                }
-              },
-              icon: const Icon(Icons.save_alt_rounded),
-              label: const Text('সেভ / শেয়ার'),
-            ),
-          ],
-        ),
-      );
+      await Share.shareXFiles(files, text: title);
+      if (mounted) {
+        _showMessage('PNG তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।');
+      }
     } catch (e) {
       if (mounted) {
         _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
       }
     }
+  }
+
+
+  bool _isProfitWithdrawalRow(dynamic tx) {
+    if (tx is! Map) return false;
+    final type = (tx['Type'] ?? tx['type'] ?? '').toString().trim();
+    return type == 'লাভ উত্তোলন' ||
+        type.toLowerCase().contains('উত্তোলন') ||
+        type.toLowerCase().contains('withdraw');
+  }
+
+  Future<List<Map<String, dynamic>>> _loadProfitWithdrawalRows() async {
+    List<dynamic> source = myTransactions;
+    if (_isAdmin) {
+      try {
+        final all = await ApiService.getTransactions();
+        if (all is List) source = all;
+      } catch (_) {}
+    }
+
+    final rows = source
+        .where(_isProfitWithdrawalRow)
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    rows.sort((a, b) {
+      final da = DateTime.tryParse(
+            (a['Date'] ?? a['date'] ?? '').toString(),
+          ) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final db = DateTime.tryParse(
+            (b['Date'] ?? b['date'] ?? '').toString(),
+          ) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      return db.compareTo(da);
+    });
+
+    // সাধারণ সদস্য শুধু নিজের উত্তোলন দেখবে
+    if (!_isAdmin) {
+      final my = name.trim().toLowerCase();
+      return rows.where((row) {
+        final m = (row['MemberName'] ?? row['memberName'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        return my.isEmpty || m == my;
+      }).toList();
+    }
+
+    return rows;
+  }
+
+  Future<void> _showProfitWithdrawals() async {
+    if (!mounted) return;
+
+    List<Map<String, dynamic>> rows = await _loadProfitWithdrawalRows();
+    List<String> memberNames = [];
+
+    if (_isAdmin) {
+      try {
+        final members = await ApiService.getAllMembers();
+        if (members is List) {
+          for (final m in members) {
+            if (m is! Map) continue;
+            final n = (m['Name'] ?? m['name'] ?? '').toString().trim();
+            if (n.isNotEmpty) memberNames.add(n);
+          }
+          memberNames.sort();
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+
+    const sectors = <String>[
+      'বিনিয়োগ প্রকল্প',
+      'কিস্তি / মুরাবাহা',
+      'স্টক ব্যবসা',
+      'ডিলারশিপ',
+      'অনলাইন ব্যবসা',
+      'অন্যান্য',
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            Future<void> refreshList() async {
+              final fresh = await _loadProfitWithdrawalRows();
+              setSheetState(() => rows = fresh);
+            }
+
+            Future<void> openCreateForm() async {
+              if (!_isAdmin) return;
+              if (memberNames.isEmpty) {
+                _showMessage(
+                  'সদস্য তালিকা পাওয়া যায়নি। পরে আবার চেষ্টা করুন।',
+                  isError: true,
+                );
+                return;
+              }
+
+              String? selectedMember = memberNames.first;
+              String selectedSector = sectors.first;
+              final amountCtrl = TextEditingController();
+              final noteCtrl = TextEditingController();
+              DateTime selectedDate = DateTime.now();
+              bool saving = false;
+
+              await showDialog<void>(
+                context: context,
+                builder: (dialogContext) {
+                  return StatefulBuilder(
+                    builder: (context, setDialogState) {
+                      return AlertDialog(
+                        title: const Text('নতুন লাভ উত্তোলন'),
+                        content: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DropdownButtonFormField<String>(
+                                value: selectedMember,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'সদস্যের নাম',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: memberNames
+                                    .map(
+                                      (n) => DropdownMenuItem(
+                                        value: n,
+                                        child: Text(n),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) => setDialogState(
+                                  () => selectedMember = v,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: amountCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                decoration: const InputDecoration(
+                                  labelText: 'পরিমাণ (৳)',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('তারিখ'),
+                                subtitle: Text(
+                                  '${selectedDate.year}-'
+                                  '${selectedDate.month.toString().padLeft(2, '0')}-'
+                                  '${selectedDate.day.toString().padLeft(2, '0')}',
+                                ),
+                                trailing: const Icon(Icons.calendar_month),
+                                onTap: () async {
+                                  final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: selectedDate,
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2100),
+                                  );
+                                  if (picked != null) {
+                                    setDialogState(
+                                      () => selectedDate = picked,
+                                    );
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                value: selectedSector,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'লাভের খাত',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: sectors
+                                    .map(
+                                      (s) => DropdownMenuItem(
+                                        value: s,
+                                        child: Text(s),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setDialogState(
+                                      () => selectedSector = v,
+                                    );
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: noteCtrl,
+                                maxLines: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'নোট (ঐচ্ছিক)',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: saving
+                                ? null
+                                : () => Navigator.pop(dialogContext),
+                            child: const Text('বাতিল'),
+                          ),
+                          ElevatedButton(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    final member =
+                                        (selectedMember ?? '').trim();
+                                    final amount =
+                                        amountCtrl.text.trim();
+                                    if (member.isEmpty) {
+                                      _showMessage(
+                                        'সদস্য নির্বাচন করুন।',
+                                        isError: true,
+                                      );
+                                      return;
+                                    }
+                                    final parsed = double.tryParse(
+                                      amount.replaceAll(',', ''),
+                                    );
+                                    if (parsed == null || parsed <= 0) {
+                                      _showMessage(
+                                        'সঠিক পরিমাণ লিখুন।',
+                                        isError: true,
+                                      );
+                                      return;
+                                    }
+
+                                    final extra = noteCtrl.text.trim();
+                                    final note = extra.isEmpty
+                                        ? 'খাত: $selectedSector'
+                                        : 'খাত: $selectedSector | $extra';
+                                    final dateStr =
+                                        '${selectedDate.year}-'
+                                        '${selectedDate.month.toString().padLeft(2, '0')}-'
+                                        '${selectedDate.day.toString().padLeft(2, '0')}';
+
+                                    setDialogState(() => saving = true);
+                                    try {
+                                      final res =
+                                          await ApiService.addTransaction(
+                                        type: 'লাভ উত্তোলন',
+                                        amount: amount,
+                                        note: note,
+                                        memberName: member,
+                                        status: 'Paid',
+                                        date: dateStr,
+                                        paymentMethod: 'Cash',
+                                      );
+
+                                      final ok = res['status'] == 'success' ||
+                                          (res['message'] ?? '')
+                                              .toString()
+                                              .toLowerCase()
+                                              .contains('success') ||
+                                          (res['message'] ?? '')
+                                              .toString()
+                                              .contains('সংরক্ষণ');
+
+                                      if (!ok) {
+                                        _showMessage(
+                                          (res['message'] ??
+                                                  'উত্তোলন সংরক্ষণ ব্যর্থ')
+                                              .toString(),
+                                          isError: true,
+                                        );
+                                        setDialogState(() => saving = false);
+                                        return;
+                                      }
+
+                                      if (dialogContext.mounted) {
+                                        Navigator.pop(dialogContext);
+                                      }
+                                      _showMessage('লাভ উত্তোলন সংরক্ষণ হয়েছে।');
+                                      await refreshList();
+                                      // হোম/মোর স্ট্যাটস রিফ্রেশ
+                                      if (mounted) {
+                                        // ignore: unawaited_futures
+                                        _fetchStats();
+                                      }
+                                    } catch (e) {
+                                      _showMessage(
+                                        'সংরক্ষণ ব্যর্থ: $e',
+                                        isError: true,
+                                      );
+                                      setDialogState(() => saving = false);
+                                    }
+                                  },
+                            child: saving
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('সংরক্ষণ'),
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                },
+              );
+
+              amountCtrl.dispose();
+              noteCtrl.dispose();
+            }
+
+            return DraggableScrollableSheet(
+              initialChildSize: 0.75,
+              maxChildSize: 0.95,
+              minChildSize: 0.5,
+              expand: false,
+              builder: (_, scrollController) {
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'লাভ উত্তোলন তালিকা',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (_isAdmin)
+                            TextButton.icon(
+                              onPressed: openCreateForm,
+                              icon: const Icon(Icons.add_circle_outline),
+                              label: const Text('নতুন'),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: rows.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'এখনো কোনো লাভ উত্তোলন নেই',
+                                style: TextStyle(color: Colors.black54),
+                              ),
+                            )
+                          : ListView.separated(
+                              controller: scrollController,
+                              padding: const EdgeInsets.fromLTRB(
+                                12,
+                                8,
+                                12,
+                                20,
+                              ),
+                              itemCount: rows.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, index) {
+                                final item = rows[index];
+                                final member = (item['MemberName'] ??
+                                        item['memberName'] ??
+                                        '')
+                                    .toString();
+                                final amount = (item['Amount'] ??
+                                        item['amount'] ??
+                                        0)
+                                    .toString();
+                                final date = (item['Date'] ??
+                                        item['date'] ??
+                                        '')
+                                    .toString();
+                                final note = (item['Note'] ??
+                                        item['note'] ??
+                                        '')
+                                    .toString();
+
+                                return Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.greenLight
+                                        .withOpacity(.35),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: AppColors.green.withOpacity(.25),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              member.isEmpty
+                                                  ? 'নাম উল্লেখ নেই'
+                                                  : member,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '৳ $amount',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.darkGreen,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        date,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.black54,
+                                        ),
+                                      ),
+                                      if (note.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          note,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.black87,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
+    );
   }
 
   void _showIncomeHistory() {
@@ -1442,68 +1977,53 @@ class _MoreScreenState extends State<MoreScreen> {
                         child: CircularProgressIndicator(),
                       )
                     else ...[
-                      Row(
+                      // ৪টি সামারি বাটন (eye toggle সরানো — বিনিয়োগ সবসময় দৃশ্যমান)
+                      Column(
                         children: [
-                          _greenSummary(
-                            'মোট লাভ / আয়',
-                            '৳ ${(myProfitShare + myIncome).toStringAsFixed(0)}',
-                            Icons.trending_up_rounded,
-                            _showIncomeBreakdown,
-                          ),
-                          const SizedBox(width: 9),
-                          _greenSummary(
-                            'আমার বিনিয়োগ',
-                            _showInvestment
-                                ? '৳ ${(totalInvestment + totalDeposit).toStringAsFixed(0)}'
-                                : '৳ ******',
-                            Icons.account_balance_wallet_rounded,
-                            () => _showHistoryDialog(
-                              'আমার বিনিয়োগের বিবরণ',
-                              myInvestments,
-                              true,
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          _goldSummary(
-                            'সক্রিয় প্রকল্প',
-                            '$activeProjects টি',
-                            Icons.layers_rounded,
-                            () => _showHistoryDialog(
-                              'আমার লেনদেনের হিস্ট্রি',
-                              myTransactions,
-                              false,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _whiteCard(
-                        isDark,
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'বিনিয়োগের পরিমাণ দেখান',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
+                          Row(
+                            children: [
+                              _greenSummary(
+                                'মোট লাভ / আয়',
+                                '৳ ${(myProfitShare + myIncome).toStringAsFixed(0)}',
+                                Icons.trending_up_rounded,
+                                _showIncomeBreakdown,
+                              ),
+                              const SizedBox(width: 9),
+                              _greenSummary(
+                                'আমার বিনিয়োগ',
+                                '৳ ${(totalInvestment + totalDeposit).toStringAsFixed(0)}',
+                                Icons.account_balance_wallet_rounded,
+                                () => _showHistoryDialog(
+                                  'আমার বিনিয়োগের বিবরণ',
+                                  myInvestments,
+                                  true,
                                 ),
                               ),
-                            ),
-                            IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _showInvestment = !_showInvestment;
-                                });
-                              },
-                              icon: Icon(
-                                _showInvestment
-                                    ? Icons.visibility
-                                    : Icons.visibility_off,
-                                color: AppColors.green,
+                            ],
+                          ),
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              _goldSummary(
+                                'সক্রিয় প্রকল্প',
+                                '$activeProjects টি',
+                                Icons.layers_rounded,
+                                () => _showHistoryDialog(
+                                  'আমার লেনদেনের হিস্ট্রি',
+                                  myTransactions,
+                                  false,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                              const SizedBox(width: 9),
+                              _greenSummary(
+                                'লাভ উত্তোলন',
+                                'তালিকা',
+                                Icons.payments_outlined,
+                                _showProfitWithdrawals,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ],
                     const SizedBox(height: 16),
@@ -1537,21 +2057,23 @@ class _MoreScreenState extends State<MoreScreen> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _statementTile(
-                                  'সম্পূর্ণ সংগঠনের হিসাব',
-                                  'সকল সদস্যের',
-                                  [
-                                    AppColors.goldMid,
-                                    AppColors.goldDark,
-                                  ],
-                                  const Color(0xFF2B1F00),
-                                  () => _downloadStatement(
-                                    organization: true,
+                              if (_isAdmin) ...[
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _statementTile(
+                                    'সম্পূর্ণ সংগঠনের হিসাব',
+                                    'সকল সদস্যের',
+                                    [
+                                      AppColors.goldMid,
+                                      AppColors.goldDark,
+                                    ],
+                                    const Color(0xFF2B1F00),
+                                    () => _downloadStatement(
+                                      organization: true,
+                                    ),
                                   ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ],
