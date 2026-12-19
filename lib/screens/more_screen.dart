@@ -1031,6 +1031,57 @@ class _MoreScreenState extends State<MoreScreen> {
     _showHistoryDialog('সক্রিয় প্রকল্প', active, true);
   }
 
+
+  bool _isProfitWithdrawalRow(dynamic tx) {
+    if (tx is! Map) return false;
+    final type = (tx['Type'] ?? tx['type'] ?? '').toString().trim();
+    final lower = type.toLowerCase();
+    return type == 'লাভ উত্তোলন' ||
+        lower.contains('উত্তোলন') ||
+        lower.contains('withdraw');
+  }
+
+  Future<List<Map<String, dynamic>>> _loadProfitWithdrawalRows() async {
+    List<dynamic> source = myTransactions;
+    if (_isAdmin) {
+      try {
+        final all = await ApiService.getTransactions();
+        if (all is List) source = all;
+      } catch (_) {}
+    }
+
+    final rows = source
+        .where(_isProfitWithdrawalRow)
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    rows.sort((a, b) {
+      final da = DateTime.tryParse(
+            (a['Date'] ?? a['date'] ?? '').toString(),
+          ) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final db = DateTime.tryParse(
+            (b['Date'] ?? b['date'] ?? '').toString(),
+          ) ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      return db.compareTo(da);
+    });
+
+    if (!_isAdmin) {
+      final my = name.trim().toLowerCase();
+      return rows.where((row) {
+        final m = (row['MemberName'] ?? row['memberName'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        return my.isEmpty || m == my;
+      }).toList();
+    }
+
+    return rows;
+  }
+
   Future<void> _showProfitWithdrawals() async {
     if (!mounted) return;
 
