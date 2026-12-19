@@ -235,6 +235,7 @@ class HomeContentState extends State<HomeContent> {
 
   int totalTransactions = 0;
   int pendingMembersCount = 0;
+  bool _hasOwnPendingDeposit = false;
 
   List<dynamic> recentTransactions = [];
   String _recentTypeFilter = 'সব';
@@ -316,6 +317,24 @@ class HomeContentState extends State<HomeContent> {
     return "শুভ রাত্রি";
   }
 
+  String _bengaliMonthName(DateTime date) {
+    const months = <String>[
+      'জানুয়ারি',
+      'ফেব্রুয়ারি',
+      'মার্চ',
+      'এপ্রিল',
+      'মে',
+      'জুন',
+      'জুলাই',
+      'আগস্ট',
+      'সেপ্টেম্বর',
+      'অক্টোবর',
+      'নভেম্বর',
+      'ডিসেম্বর',
+    ];
+    return months[date.month - 1];
+  }
+
   // Recent transaction date parser supports API ISO dates and display-style dates.
   DateTime? _parseRecentTransactionDate(dynamic tx) {
     final raw = (tx is Map ? tx['Date'] : null)?.toString().trim() ?? '';
@@ -358,11 +377,9 @@ class HomeContentState extends State<HomeContent> {
     }
 
     try {
-      // সদস্য বা লেনদেনের কোনো একটি Read Permission/Network error হলে
-      // পুরো Home dashboard যেন Access Denied অবস্থায় আটকে না যায়।
       final results = await Future.wait<dynamic>([
-        ApiService.getTransactions().catchError((_) => <dynamic>[]),
-        ApiService.getAllMembers().catchError((_) => <dynamic>[]),
+        ApiService.getTransactions(),
+        ApiService.getAllMembers(),
         ApiService.getInvestments().catchError((_) => null),
         ApiService.getInstallmentData().catchError((_) => null),
         LossProjectService.load(),
@@ -473,10 +490,14 @@ class HomeContentState extends State<HomeContent> {
         final status = (item['Status'] ?? '').toString().trim().toLowerCase();
         final isActiveInvestment = status == 'সক্রিয়' || status == 'সক্রিয়' || status == 'চলমান';
         final isCancelled = status == 'বাতিল' || status == 'cancelled' || status == 'canceled';
+        final isCompleted = status == 'সম্পন্ন' || status == 'completed' || status == 'পরিশোধিত';
 
+        // হোমে শুধু চলমান বিনিয়োগ; সম্পন্ন/বাতিল বাদ।
         if (sourceKind == 'project' || sourceKind == 'installment') {
           if (!isActiveInvestment) return sum;
-        } else if (sourceKind == 'stock' && isCancelled) {
+        } else if (sourceKind == 'stock') {
+          if (isCancelled || isCompleted) return sum;
+        } else if (!isActiveInvestment) {
           return sum;
         }
 
@@ -593,19 +614,52 @@ class HomeContentState extends State<HomeContent> {
         final localNetLoss = LossProjectService.netLoss(lossRows);
         tempTotalAssets += installmentNetProfit - localNetLoss;
 
+        String _normName(String value) =>
+            value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+        final paidNameSet = membersWhoPaid.map(_normName).where((e) => e.isNotEmpty).toSet();
+
         int tempPendingCount = 0;
+        bool tempOwnPending = false;
+        final myName = _normName(userName);
+        final myPhoneDigits = _userPhone.replaceAll(RegExp(r'\D'), '');
 
         if (membersRes is List) {
           for (var mem in membersRes) {
-            String mName =
-                mem['Name'].toString().trim().toLowerCase();
+            if (mem is! Map) continue;
+            final status = (mem['Status'] ?? mem['status'] ?? 'Active')
+                .toString()
+                .trim()
+                .toLowerCase();
+            if (status == 'inactive' || status == 'নিষ্ক্রিয়' || status == 'নিষ্ক্রিয়' || status == 'disabled') {
+              continue;
+            }
 
+            final mName = _normName((mem['Name'] ?? mem['name'] ?? '').toString());
             if (mName.isEmpty) continue;
 
-            if (!membersWhoPaid.contains(mName)) {
+            final memberPhone = (mem['Phone'] ?? mem['phone'] ?? '')
+                .toString()
+                .replaceAll(RegExp(r'\D'), '');
+
+            final hasPaid = paidNameSet.contains(mName);
+            if (!hasPaid) {
               tempPendingCount++;
             }
+
+            final isMe = (myName.isNotEmpty && mName == myName) ||
+                (myPhoneDigits.isNotEmpty &&
+                    memberPhone.isNotEmpty &&
+                    (memberPhone == myPhoneDigits ||
+                        memberPhone.endsWith(myPhoneDigits) ||
+                        myPhoneDigits.endsWith(memberPhone)));
+            if (isMe && !hasPaid) {
+              tempOwnPending = true;
+            }
           }
+        } else if (myName.isNotEmpty && !paidNameSet.contains(myName)) {
+          // মেম্বার তালিকা না পেলে নাম দিয়ে নিজের বকেয়া আন্দাজ।
+          tempOwnPending = true;
         }
 
         // 🔥 এখানে আপনার দেওয়া নতুন কোডটি বসানো হয়েছে 🔥
@@ -627,26 +681,53 @@ class HomeContentState extends State<HomeContent> {
         tempRecent = paidTransactions.take(100).toList();
         // 🔥 সাম্প্রতিক লেনদেনের ডেটা প্রস্তুত 🔥
 
-        // কিস্তিতে পণ্য: ডাউনপেমেন্ট + কিস্তি আদায় দুটোই মোট আদায়ে যোগ হবে।
-        // amount / Amount দুই কেসিং সাপোর্ট করা হয়েছে।
-        final installmentPayments = installmentRes is Map && installmentRes['payments'] is List
-            ? installmentRes['payments'] as List
-            : const <dynamic>[];
+        // কিস্তিতে পণ্য: শুধু চলমান/সক্রিয় চুক্তির ডাউনপেমেন্ট + কিস্তি আদায় মোট আদায়ে যোগ হবে।
+        // সম্পন্ন/বাতিল চুক্তির আদায় হোম মোট থেকে বাদ — নইলে অবশিষ্ট জমা ডাবল-কাউন্ট হয়।
         double _readAmt(dynamic item) {
           if (item is! Map) return 0;
           return double.tryParse(
                 '${item['amount'] ?? item['Amount'] ?? 0}'.replaceAll(',', '').trim(),
               ) ?? 0;
         }
-        final paymentsCollected = installmentPayments.fold<double>(0, (sum, item) => sum + _readAmt(item));
+        bool _isActiveContractStatus(dynamic status) {
+          final s = (status ?? '').toString().trim().toLowerCase();
+          if (s.isEmpty) return true;
+          if (s == 'সম্পন্ন' || s == 'বাতিল' || s == 'cancelled' || s == 'canceled' || s == 'completed') {
+            return false;
+          }
+          return true;
+        }
+        final installmentPayments = installmentRes is Map && installmentRes['payments'] is List
+            ? installmentRes['payments'] as List
+            : const <dynamic>[];
         final contractsList = installmentRes is Map && installmentRes['contracts'] is List
             ? installmentRes['contracts'] as List
             : const <dynamic>[];
-        final downPaymentCollected = contractsList.fold<double>(0, (sum, item) {
+        final activeContractIds = <String>{};
+        double downPaymentCollected = 0;
+        for (final item in contractsList) {
+          if (item is! Map) continue;
+          final status = item['Status'] ?? item['status'];
+          final paidOnContract = installmentPayments.where((payment) {
+            if (payment is! Map) return false;
+            final cid = (payment['ContractID'] ?? payment['contractId'] ?? '').toString();
+            final id = (item['ContractID'] ?? item['contractId'] ?? item['id'] ?? '').toString();
+            return cid.isNotEmpty && cid == id;
+          }).fold<double>(0, (sum, payment) => sum + _readAmt(payment));
+          final sale = double.tryParse('${item['SalePrice'] ?? item['salePrice'] ?? 0}'.replaceAll(',', '')) ?? 0;
+          final down = double.tryParse('${item['downPayment'] ?? item['DownPayment'] ?? 0}'.replaceAll(',', '').trim()) ?? 0;
+          final inferredDone = sale > 0 && sale <= (down + paidOnContract);
+          final active = _isActiveContractStatus(status) && !inferredDone;
+          if (!active) continue;
+          final id = (item['ContractID'] ?? item['contractId'] ?? item['id'] ?? '').toString();
+          if (id.isNotEmpty) activeContractIds.add(id);
+          downPaymentCollected += down;
+        }
+        final paymentsCollected = installmentPayments.fold<double>(0, (sum, item) {
           if (item is! Map) return sum;
-          return sum + (double.tryParse(
-                '${item['downPayment'] ?? item['DownPayment'] ?? 0}'.replaceAll(',', '').trim(),
-              ) ?? 0);
+          final cid = (item['ContractID'] ?? item['contractId'] ?? '').toString();
+          if (cid.isEmpty || !activeContractIds.contains(cid)) return sum;
+          return sum + _readAmt(item);
         });
         final tempInstallmentCollected = paymentsCollected + downPaymentCollected;
 
@@ -655,9 +736,11 @@ class HomeContentState extends State<HomeContent> {
 
         // প্রতিটি ব্যবসায়িক মডিউলের প্রকৃত আদায় তার নিজস্ব সংরক্ষিত paidAmount থেকে।
         // paidAmount-এ প্রথম জমা ও পরবর্তী পেমেন্ট দুটোই অন্তর্ভুক্ত থাকে।
+        // স্টক: শুধু চলমান (পূর্ণ পরিশোধিত নয়) বিক্রয়ের আদায়।
         final stockCollected = stockData is StockData
             ? stockData.transactions
-                .where((e) => e.type.trim().toLowerCase() == 'sale')
+                .where((e) => e.type.trim().toLowerCase() == 'sale' &&
+                    e.paymentStatus.toString().trim().toLowerCase() != 'paid')
                 .fold<double>(0, (sum, e) => sum + e.paidAmount)
             : 0.0;
         final dealershipTrades = dealershipData is Map && dealershipData['transactions'] is List
@@ -666,7 +749,13 @@ class HomeContentState extends State<HomeContent> {
         final dealershipCollected = dealershipTrades.where((e) {
           if (e is! Map) return false;
           final type = (e['type'] ?? '').toString().trim();
-          return type == 'বিক্রয়' || type == 'ক্রয় ফেরত';
+          if (!(type == 'বিক্রয়' || type == 'ক্রয় ফেরত')) return false;
+          final payStatus = (e['paymentStatus'] ?? e['PaymentStatus'] ?? e['status'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          // পূর্ণ পরিশোধিত লেনদেনের আদায় চলমান মোট থেকে বাদ
+          return payStatus != 'paid' && payStatus != 'পরিশোধিত';
         }).fold<double>(0, (sum, e) =>
             sum + readCollectionAmount((e as Map)['paidAmount']));
 
@@ -676,7 +765,12 @@ class HomeContentState extends State<HomeContent> {
         final onlineCollected = onlineOrders.where((e) {
           if (e is! Map) return false;
           final type = (e['type'] ?? '').toString().trim();
-          return type == 'বিক্রয়' || type == 'ক্রয় ফেরত';
+          if (!(type == 'বিক্রয়' || type == 'ক্রয় ফেরত')) return false;
+          final payStatus = (e['paymentStatus'] ?? e['PaymentStatus'] ?? e['status'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          return payStatus != 'paid' && payStatus != 'পরিশোধিত';
         }).fold<double>(0, (sum, e) =>
             sum + readCollectionAmount((e as Map)['paidAmount']));
 
@@ -750,6 +844,7 @@ class HomeContentState extends State<HomeContent> {
           thisMonthCollection = tempMonthCollection;
           totalTransactions = tempTotalTx;
           pendingMembersCount = tempPendingCount;
+          _hasOwnPendingDeposit = tempOwnPending;
           recentTransactions = tempRecent;
           totalAssets = tempTotalSavings;
           _isLoadingStats = false;
@@ -1469,7 +1564,8 @@ class HomeContentState extends State<HomeContent> {
 
             // ৪. বকেয়া বক্স
 
-            if (DateTime.now().day >= 16 && pendingMembersCount > 0)
+            // শুধু যাদের এই মাসের জমা বকেয়া আছে তাদের হোমে দেখাবে।
+            if (DateTime.now().day >= 16 && _hasOwnPendingDeposit)
               InkWell(
               onTap: () {
                 Navigator.push(
@@ -1524,18 +1620,18 @@ class HomeContentState extends State<HomeContent> {
                         crossAxisAlignment:
                             CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            "সদস্য যাদের জমা বকেয়া আছে",
-                            style: TextStyle(
+                          Text(
+                            "আপনার ${_bengaliMonthName(DateTime.now())} মাসের জমা বকেয়া আছে",
+                            style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
                           ),
                           const SizedBox(height: 3),
-                          Text(
-                            "এই মাসে $pendingMembersCount জন জমা দেননি। দেখতে ট্যাপ করুন।",
-                            style: const TextStyle(
+                          const Text(
+                            "জমা দিতে ট্যাপ করুন।",
+                            style: TextStyle(
                               color: Colors.white70,
                               fontSize: 12,
                             ),
