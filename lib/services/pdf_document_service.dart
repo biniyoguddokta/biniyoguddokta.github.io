@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -461,6 +462,8 @@ class PdfDocumentService {
     return doc.save();
   }
 
+  static final Map<String, Uint8List> _memoryPdf = {};
+
   static Future<SavedDocument> create({
     required String type,
     required String title,
@@ -479,37 +482,52 @@ class PdfDocumentService {
       premiumStatement: premiumStatement,
     );
 
-    final base = await getApplicationDocumentsDirectory();
-    final dir = Directory(
-      '${base.path}/somiti_documents/$type',
-    );
-
-    await dir.create(recursive: true);
-
     final now = DateTime.now();
     final id = '${now.microsecondsSinceEpoch}';
+    var path = '';
 
-    final file = File(
-      '${dir.path}/${_safe(type)}_$id.pdf',
-    );
+    if (!kIsWeb) {
+      try {
+        final base = await getApplicationDocumentsDirectory();
+        final dir = Directory('${base.path}/somiti_documents/$type');
+        await dir.create(recursive: true);
+        final file = File('${dir.path}/${_safe(type)}_$id.pdf');
+        await file.writeAsBytes(bytes, flush: true);
+        path = file.path;
+      } catch (_) {
+        path = '';
+      }
+    }
 
-    await file.writeAsBytes(bytes, flush: true);
+    if (path.isEmpty) {
+      path = 'memory://${_safe(type)}_$id.pdf';
+      _memoryPdf[path] = Uint8List.fromList(bytes);
+    }
 
     final item = SavedDocument(
       id: id,
       title: title,
       type: type,
-      path: file.path,
+      path: path,
       createdAt: now.toIso8601String(),
     );
 
-    final prefs = await SharedPreferences.getInstance();
-    final all = prefs.getStringList(_archiveKey) ?? [];
-
-    all.insert(0, jsonEncode(item.toJson()));
-    await prefs.setStringList(_archiveKey, all);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final all = prefs.getStringList(_archiveKey) ?? [];
+      all.insert(0, jsonEncode(item.toJson()));
+      await prefs.setStringList(_archiveKey, all);
+    } catch (_) {}
 
     return item;
+  }
+
+  static Future<Uint8List> buildBytes({
+    required String title,
+    required List<List<String>> rows,
+    String? note,
+  }) {
+    return _buildPdfBytes(title: title, rows: rows, note: note);
   }
 
   /// PDF-এর সব পৃষ্ঠা একত্র করে একটি লম্বা PNG তৈরি করে।
@@ -666,14 +684,37 @@ class PdfDocumentService {
   }
 
   static Future<void> share(SavedDocument document) async {
-    final file = File(document.path);
-
-    if (await file.exists()) {
+    // Memory / web path
+    if (document.path.startsWith('memory://')) {
+      final bytes = _memoryPdf[document.path];
+      if (bytes == null) {
+        throw Exception('PDF ডেটা পাওয়া যায়নি। আবার চেষ্টা করুন।');
+      }
       await Share.shareXFiles(
-        [XFile(file.path)],
+        [
+          XFile.fromData(
+            bytes,
+            mimeType: 'application/pdf',
+            name: '${_safe(document.type)}_${document.id}.pdf',
+          ),
+        ],
         text: document.title,
       );
+      return;
     }
+
+    if (!kIsWeb) {
+      final file = File(document.path);
+      if (await file.exists()) {
+        await Share.shareXFiles(
+          [XFile(file.path)],
+          text: document.title,
+        );
+        return;
+      }
+    }
+
+    throw Exception('PDF ফাইল পাওয়া যায়নি।');
   }
 
   static Future<void> printDocument(SavedDocument document) async {
