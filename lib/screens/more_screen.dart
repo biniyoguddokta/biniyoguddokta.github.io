@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
 import '../services/pdf_document_service.dart';
+import 'package:printing/printing.dart';
 import '../app_state.dart';
 import 'login_screen.dart';
 import 'app_settings_screen.dart';
@@ -51,7 +52,7 @@ class _MoreScreenState extends State<MoreScreen> {
   String facebookUrl = '';
   String whatsappUrl = '';
   String messengerUrl = '';
-  String googleUrl = '';
+  String telegramUrl = '';
 
   bool isLoadingStats = true;
   bool isUploading = false;
@@ -96,6 +97,12 @@ class _MoreScreenState extends State<MoreScreen> {
           : savedPic.startsWith('data:image/')
               ? savedPic
               : '$savedPic${savedPic.contains('?') ? '&' : '?'}t=${DateTime.now().millisecondsSinceEpoch}';
+      facebookUrl = prefs.getString('social_facebook') ?? '';
+      whatsappUrl = prefs.getString('social_whatsapp') ?? '';
+      messengerUrl = prefs.getString('social_messenger') ?? '';
+      telegramUrl = prefs.getString('social_telegram') ??
+          prefs.getString('social_google') ??
+          '';
     });
 
     await Future.wait([
@@ -184,16 +191,31 @@ class _MoreScreenState extends State<MoreScreen> {
           'messengerUrl',
         ]);
 
-        googleUrl = _pickValue(current, [
+        telegramUrl = _pickValue(current, [
+          'Telegram',
+          'telegram',
+          'TelegramUrl',
+          'telegramUrl',
+          'telegramLink',
           'Google',
           'google',
           'GoogleUrl',
           'googleUrl',
+          'googleLink',
         ]);
       });
+      await _persistSocialLinks();
     } catch (e) {
       debugPrint('Profile details load failed: $e');
     }
+  }
+
+  Future<void> _persistSocialLinks() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('social_facebook', facebookUrl);
+    await prefs.setString('social_whatsapp', whatsappUrl);
+    await prefs.setString('social_messenger', messengerUrl);
+    await prefs.setString('social_telegram', telegramUrl);
   }
 
   Future<void> _openSocial(String value, String kind) async {
@@ -208,6 +230,9 @@ class _MoreScreenState extends State<MoreScreen> {
       raw = 'https://wa.me/${raw.replaceAll(RegExp(r'\D'), '')}';
     } else if (kind == 'Messenger' && !raw.startsWith('http')) {
       raw = 'https://m.me/${raw.replaceAll('@', '')}';
+    } else if (kind == 'Telegram' && !raw.startsWith('http')) {
+      final user = raw.replaceAll('@', '').replaceAll(' ', '');
+      raw = 'https://t.me/$user';
     } else if (!raw.startsWith('http')) {
       raw = 'https://$raw';
     }
@@ -227,7 +252,7 @@ class _MoreScreenState extends State<MoreScreen> {
     final facebookController = TextEditingController(text: facebookUrl);
     final whatsappController = TextEditingController(text: whatsappUrl);
     final messengerController = TextEditingController(text: messengerUrl);
-    final googleController = TextEditingController(text: googleUrl);
+    final telegramController = TextEditingController(text: telegramUrl);
 
     await showDialog<void>(
       context: context,
@@ -262,9 +287,9 @@ class _MoreScreenState extends State<MoreScreen> {
                     ),
                     const SizedBox(height: 12),
                     _socialInput(
-                      googleController,
-                      'Google / Website লিংক',
-                      Icons.language_rounded,
+                      telegramController,
+                      'Telegram ইউজারনেম বা লিংক',
+                      Icons.telegram,
                     ),
                   ],
                 ),
@@ -290,7 +315,8 @@ class _MoreScreenState extends State<MoreScreen> {
                               whatsappLink: whatsappController.text.trim(),
                               messengerLink: messengerController.text.trim(),
                               facebookLink: facebookController.text.trim(),
-                              googleLink: googleController.text.trim(),
+                              telegramLink: telegramController.text.trim(),
+                              googleLink: telegramController.text.trim(),
                             );
 
                             if (!mounted || !dialogContext.mounted) return;
@@ -301,8 +327,10 @@ class _MoreScreenState extends State<MoreScreen> {
                                 facebookUrl = facebookController.text.trim();
                                 whatsappUrl = whatsappController.text.trim();
                                 messengerUrl = messengerController.text.trim();
-                                googleUrl = googleController.text.trim();
+                                telegramUrl = telegramController.text.trim();
                               });
+                              await _persistSocialLinks();
+
 
                               Navigator.pop(dialogContext);
                               _showMessage('সামাজিক যোগাযোগের লিংক আপডেট হয়েছে।');
@@ -342,7 +370,7 @@ class _MoreScreenState extends State<MoreScreen> {
     facebookController.dispose();
     whatsappController.dispose();
     messengerController.dispose();
-    googleController.dispose();
+    telegramController.dispose();
   }
 
   Widget _socialInput(
@@ -528,15 +556,12 @@ class _MoreScreenState extends State<MoreScreen> {
       for (final inv in investments) {
         if (inv is! Map) continue;
 
-        final invPhone = _valueOf(inv, 'Phone', 'phone');
-        final invMember = _valueOf(inv, 'MemberName', 'memberName');
-
-        final belongsToMe =
-            (invPhone.isNotEmpty &&
-                _cleanPhone(invPhone) == _cleanPhone(phone)) ||
-            (invMember.isNotEmpty && invMember == name.trim());
-
-        if (!belongsToMe) continue;
+        // সমবায় প্রজেক্ট — সকল সদস্য সক্রিয় প্রকল্প দেখতে পাবে
+        final status = _valueOf(inv, 'Status', 'status');
+        final isActive = status == 'সক্রিয়' ||
+            status == 'সক্রিয়' ||
+            status == 'চলমান' ||
+            status.isEmpty;
 
         investment += _amountOf(
           inv['InvestAmount'] ?? inv['investAmount'],
@@ -546,12 +571,10 @@ class _MoreScreenState extends State<MoreScreen> {
           inv['ProfitAmount'] ?? inv['profitAmount'],
         );
 
-        final status = _valueOf(inv, 'Status', 'status');
-        if (status == 'সক্রিয়' || status == 'চলমান') {
+        if (isActive) {
           projectCount++;
+          myInv.add(inv);
         }
-
-        myInv.add(inv);
       }
 
       double installmentProfit = 0;
@@ -825,12 +848,9 @@ class _MoreScreenState extends State<MoreScreen> {
                     final table = <List<String>>[
                       ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
                     ];
-
-                    // খুব বড় PDF এ ক্র্যাশ এড়াতে সর্বোচ্চ 500 সারি
-                    final limited = selected.length > 500
-                        ? selected.sublist(0, 500)
+                    final limited = selected.length > 300
+                        ? selected.sublist(0, 300)
                         : selected;
-
                     for (final tx in limited) {
                       table.add([
                         '${tx['Date'] ?? tx['date'] ?? ''}\n'
@@ -839,57 +859,47 @@ class _MoreScreenState extends State<MoreScreen> {
                             '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
                       ]);
                     }
-
                     final title =
                         '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
 
                     try {
-                      if (dialogContext.mounted) {
-                        showDialog<void>(
-                          context: dialogContext,
-                          barrierDismissible: false,
-                          builder: (_) => const Center(
-                            child: Card(
-                              child: Padding(
-                                padding: EdgeInsets.all(20),
-                                child: CircularProgressIndicator(),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-
-                      final doc = await PdfDocumentService.create(
-                        type: 'statement',
+                      final bytes = await PdfDocumentService.buildBytes(
                         title: title,
                         rows: table,
                       );
-
                       if (dialogContext.mounted) {
-                        Navigator.pop(dialogContext); // loading
-                        Navigator.pop(dialogContext); // period dialog
+                        Navigator.pop(dialogContext);
                       }
-
-                      await PdfDocumentService.share(doc);
-
+                      // Printing.sharePdf ওয়েব/মোবাইল দুটোতেই ভালো কাজ করে
+                      await Printing.sharePdf(
+                        bytes: bytes,
+                        filename:
+                            'statement_${DateTime.now().millisecondsSinceEpoch}.pdf',
+                      );
                       if (mounted) {
-                        final extra = selected.length > 500
-                            ? ' (প্রথম ৫০০ সারি)'
-                            : '';
-                        _showMessage(
-                          'PDF তৈরি হয়েছে$extra। শেয়ার মেনু থেকে Save করুন।',
-                        );
+                        _showMessage('PDF শেয়ার/সেভ মেনু খোলা হয়েছে।');
                       }
-                    } catch (e) {
-                      if (dialogContext.mounted) {
-                        Navigator.of(dialogContext, rootNavigator: true)
-                            .pop(); // try close loading
-                      }
-                      if (mounted) {
-                        _showMessage(
-                          'PDF তৈরি করা যায়নি: $e',
-                          isError: true,
+                    } catch (e1) {
+                      try {
+                        final doc = await PdfDocumentService.create(
+                          type: 'statement',
+                          title: title,
+                          rows: table,
                         );
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        await PdfDocumentService.share(doc);
+                        if (mounted) {
+                          _showMessage('PDF তৈরি হয়েছে।');
+                        }
+                      } catch (e2) {
+                        if (mounted) {
+                          _showMessage(
+                            'PDF তৈরি করা যায়নি: $e2',
+                            isError: true,
+                          );
+                        }
                       }
                     }
                   },
@@ -898,13 +908,13 @@ class _MoreScreenState extends State<MoreScreen> {
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {
-                    Navigator.pop(dialogContext);
                     final selected = _filterStatementRows(rows, period);
-
-                    await _shareStatementPng(
-                      selected,
-                      '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period',
-                    );
+                    final title =
+                        '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                    await _shareStatementPng(selected, title);
                   },
                   icon: const Icon(Icons.image_outlined),
                   label: const Text('PNG সেভ / শেয়ার'),
@@ -942,168 +952,41 @@ class _MoreScreenState extends State<MoreScreen> {
 
   Future<void> _shareStatementPng(List<Map> rows, String title) async {
     try {
-      // খুব বড় তালিকায় single image fail হয় — খণ্ডে ভাগ
-      const chunkSize = 40;
-      final chunks = <List<Map>>[];
-      if (rows.isEmpty) {
-        chunks.add(<Map>[]);
-      } else {
-        for (var i = 0; i < rows.length; i += chunkSize) {
-          final endIdx = (i + chunkSize < rows.length) ? i + chunkSize : rows.length;
-          chunks.add(rows.sublist(i, endIdx));
-        }
+      final table = <List<String>>[
+        ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
+      ];
+      final limited = rows.length > 200 ? rows.sublist(0, 200) : rows;
+      for (final tx in limited) {
+        table.add([
+          '${tx['Date'] ?? tx['date'] ?? ''}\n'
+              '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
+          '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
+              '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
+        ]);
+      }
+
+      final pdfBytes = await PdfDocumentService.buildBytes(
+        title: title,
+        rows: table,
+      );
+
+      // PDF → PNG raster (প্রতি পৃষ্ঠা আলাদা ফাইল)
+      final pages = await Printing.raster(pdfBytes, dpi: 120).toList();
+      if (pages.isEmpty) {
+        throw Exception('স্টেটমেন্ট পৃষ্ঠা তৈরি হয়নি');
       }
 
       final files = <XFile>[];
-      final tempDir = await getTemporaryDirectory();
-
-      for (var c = 0; c < chunks.length; c++) {
-        final chunk = chunks[c];
-        final boundaryKey = GlobalKey();
-        final pageTitle = chunks.length == 1
-            ? title
-            : '$title (${c + 1}/${chunks.length})';
-
-        if (!mounted) return;
-
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dialogContext) {
-            // এক ফ্রেম রেন্ডারের পর অটো ক্যাপচার
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              try {
-                await Future<void>.delayed(const Duration(milliseconds: 120));
-                await WidgetsBinding.instance.endOfFrame;
-
-                final render =
-                    boundaryKey.currentContext?.findRenderObject();
-                if (render is! RenderRepaintBoundary) {
-                  throw Exception('PNG preview unavailable');
-                }
-
-                // বড় কন্টেন্টে 2.5 প্রায়ই fail — 1.8 ব্যবহার
-                final image = await render.toImage(pixelRatio: 1.8);
-                final data = await image.toByteData(
-                  format: ui.ImageByteFormat.png,
-                );
-                if (data == null) {
-                  throw Exception('PNG encode failed');
-                }
-
-                final bytes = data.buffer.asUint8List();
-                final filePath =
-                    '${tempDir.path}/statement_${DateTime.now().millisecondsSinceEpoch}_$c.png';
-                final file = File(filePath);
-                await file.writeAsBytes(bytes, flush: true);
-                files.add(XFile(filePath, mimeType: 'image/png'));
-
-                if (dialogContext.mounted) {
-                  Navigator.pop(dialogContext);
-                }
-              } catch (e) {
-                if (dialogContext.mounted) {
-                  Navigator.pop(dialogContext);
-                }
-                if (mounted) {
-                  _showMessage('PNG তৈরি করা যায়নি: $e', isError: true);
-                }
-              }
-            });
-
-            return AlertDialog(
-              contentPadding: const EdgeInsets.all(12),
-              content: SingleChildScrollView(
-                child: RepaintBoundary(
-                  key: boundaryKey,
-                  child: Container(
-                    color: Colors.white,
-                    padding: const EdgeInsets.all(16),
-                    width: 360,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'বিনিয়োগ উদ্যোক্তা',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF0B3D2E),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          pageTitle,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Divider(height: 1),
-                        const SizedBox(height: 8),
-                        if (chunk.isEmpty)
-                          const Text(
-                            'এই সময়ে কোনো লেনদেন নেই।',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
-                          )
-                        else
-                          ...chunk.map((tx) {
-                            final date =
-                                (tx['Date'] ?? tx['date'] ?? '').toString();
-                            final member = (tx['MemberName'] ??
-                                    tx['memberName'] ??
-                                    '')
-                                .toString();
-                            final type = (tx['Type'] ??
-                                    tx['type'] ??
-                                    tx['Note'] ??
-                                    tx['note'] ??
-                                    '')
-                                .toString();
-                            final amount = (tx['Amount'] ??
-                                    tx['amount'] ??
-                                    0)
-                                .toString();
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '$date  •  $member',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    '$type  •  ৳ $amount',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.grey,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
+      for (var i = 0; i < pages.length; i++) {
+        final img = await pages[i].toPng();
+        files.add(
+          XFile.fromData(
+            img,
+            mimeType: 'image/png',
+            name:
+                'statement_${DateTime.now().millisecondsSinceEpoch}_$i.png',
+          ),
         );
-      }
-
-      if (files.isEmpty) {
-        if (mounted) {
-          _showMessage('PNG তৈরি করা যায়নি।', isError: true);
-        }
-        return;
       }
 
       await Share.shareXFiles(files, text: title);
@@ -1118,75 +1001,44 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
 
-  bool _isProfitWithdrawalRow(dynamic tx) {
-    if (tx is! Map) return false;
-    final type = (tx['Type'] ?? tx['type'] ?? '').toString().trim();
-    return type == 'লাভ উত্তোলন' ||
-        type.toLowerCase().contains('উত্তোলন') ||
-        type.toLowerCase().contains('withdraw');
-  }
+  void _showActiveProjects() {
+    final active = <Map<String, dynamic>>[];
 
-  Future<List<Map<String, dynamic>>> _loadProfitWithdrawalRows() async {
-    List<dynamic> source = myTransactions;
-    if (_isAdmin) {
-      try {
-        final all = await ApiService.getTransactions();
-        if (all is List) source = all;
-      } catch (_) {}
+    for (final inv in myInvestments) {
+      if (inv is! Map) continue;
+      final status = (inv['Status'] ?? inv['status'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      final isActive = status == 'সক্রিয়' ||
+          status == 'সক্রিয়' ||
+          status == 'চলমান' ||
+          status.isEmpty;
+      if (!isActive) continue;
+      active.add({
+        'ProjectName': inv['ProjectName'] ?? inv['projectName'] ?? 'প্রকল্প',
+        'InvestAmount': inv['InvestAmount'] ?? inv['investAmount'] ?? 0,
+        'ProfitAmount': inv['ProfitAmount'] ?? inv['profitAmount'] ?? 0,
+        'Status': inv['Status'] ?? inv['status'] ?? 'চলমান',
+      });
     }
 
-    final rows = source
-        .where(_isProfitWithdrawalRow)
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-
-    rows.sort((a, b) {
-      final da = DateTime.tryParse(
-            (a['Date'] ?? a['date'] ?? '').toString(),
-          ) ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      final db = DateTime.tryParse(
-            (b['Date'] ?? b['date'] ?? '').toString(),
-          ) ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      return db.compareTo(da);
-    });
-
-    // সাধারণ সদস্য শুধু নিজের উত্তোলন দেখবে
-    if (!_isAdmin) {
-      final my = name.trim().toLowerCase();
-      return rows.where((row) {
-        final m = (row['MemberName'] ?? row['memberName'] ?? '')
-            .toString()
-            .trim()
-            .toLowerCase();
-        return my.isEmpty || m == my;
-      }).toList();
+    // যদি সদস্য-ভিত্তিক ফিল্টারে প্রজেক্ট না থাকে, সব চলমান প্রজেক্ট দেখানো (সমবায়)
+    if (active.isEmpty) {
+      // myInvestments already member-filtered; keep empty message
     }
 
-    return rows;
+    _showHistoryDialog('সক্রিয় প্রকল্প', active, true);
   }
 
   Future<void> _showProfitWithdrawals() async {
     if (!mounted) return;
 
     List<Map<String, dynamic>> rows = await _loadProfitWithdrawalRows();
-    List<String> memberNames = [];
-
-    if (_isAdmin) {
-      try {
-        final members = await ApiService.getAllMembers();
-        if (members is List) {
-          for (final m in members) {
-            if (m is! Map) continue;
-            final n = (m['Name'] ?? m['name'] ?? '').toString().trim();
-            if (n.isNotEmpty) memberNames.add(n);
-          }
-          memberNames.sort();
-        }
-      } catch (_) {}
-    }
+    // প্রত্যেকের প্রোফাইলে শুধু নিজের নাম — অন্য সদস্যের নাম দেখাবে না
+    final ownName = name.trim();
+    final List<String> memberNames =
+        ownName.isNotEmpty ? <String>[ownName] : <String>[];
 
     if (!mounted) return;
 
@@ -1215,15 +1067,15 @@ class _MoreScreenState extends State<MoreScreen> {
             }
 
             Future<void> openCreateForm() async {
-              if (!_isAdmin) return;
               if (memberNames.isEmpty) {
                 _showMessage(
-                  'সদস্য তালিকা পাওয়া যায়নি। পরে আবার চেষ্টা করুন।',
+                  'প্রোফাইলের নাম পাওয়া যায়নি। আবার লগইন করুন।',
                   isError: true,
                 );
                 return;
               }
 
+              // শুধু নিজের নাম — পরিবর্তনযোগ্য নয়
               String? selectedMember = memberNames.first;
               String selectedSector = sectors.first;
               final amountCtrl = TextEditingController();
@@ -1242,23 +1094,17 @@ class _MoreScreenState extends State<MoreScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              DropdownButtonFormField<String>(
-                                value: selectedMember,
-                                isExpanded: true,
+                              InputDecorator(
                                 decoration: const InputDecoration(
                                   labelText: 'সদস্যের নাম',
                                   border: OutlineInputBorder(),
                                 ),
-                                items: memberNames
-                                    .map(
-                                      (n) => DropdownMenuItem(
-                                        value: n,
-                                        child: Text(n),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (v) => setDialogState(
-                                  () => selectedMember = v,
+                                child: Text(
+                                  selectedMember ?? '',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -1468,12 +1314,11 @@ class _MoreScreenState extends State<MoreScreen> {
                               ),
                             ),
                           ),
-                          if (_isAdmin)
-                            TextButton.icon(
-                              onPressed: openCreateForm,
-                              icon: const Icon(Icons.add_circle_outline),
-                              label: const Text('নতুন'),
-                            ),
+                          TextButton.icon(
+                            onPressed: openCreateForm,
+                            icon: const Icon(Icons.add_circle_outline),
+                            label: const Text('নতুন'),
+                          ),
                         ],
                       ),
                     ),
@@ -2008,11 +1853,7 @@ class _MoreScreenState extends State<MoreScreen> {
                                 'সক্রিয় প্রকল্প',
                                 '$activeProjects টি',
                                 Icons.layers_rounded,
-                                () => _showHistoryDialog(
-                                  'আমার লেনদেনের হিস্ট্রি',
-                                  myTransactions,
-                                  false,
-                                ),
+                                _showActiveProjects,
                               ),
                               const SizedBox(width: 9),
                               _greenSummary(
@@ -2341,16 +2182,13 @@ class _MoreScreenState extends State<MoreScreen> {
                 ),
                 const SizedBox(width: 14),
                 _socialCircle(
-                  Colors.white,
-                  const Text(
-                    'G',
-                    style: TextStyle(
-                      color: Color(0xFF4285F4),
-                      fontSize: 25,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  const Color(0xFF229ED9),
+                  const Icon(
+                    Icons.telegram,
+                    color: Colors.white,
+                    size: 26,
                   ),
-                  () => _openSocial(googleUrl, 'Google'),
+                  () => _openSocial(telegramUrl, 'Telegram'),
                 ),
               ],
             ),
