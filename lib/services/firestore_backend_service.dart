@@ -806,8 +806,15 @@ class FirestoreBackendService {
           patch['facebookLink'] =
               (data['facebookLink'] ?? '').toString().trim();
 
-          patch['googleLink'] =
-              (data['googleLink'] ?? '').toString().trim();
+          patch['messengerLink'] =
+              (data['messengerLink'] ?? '').toString().trim();
+
+          // Telegram UI — googleLink-এও রাখা হয় পুরনো ডেটার সাথে সামঞ্জস্যের জন্য
+          final telegram = (data['telegramLink'] ?? data['googleLink'] ?? '')
+              .toString()
+              .trim();
+          patch['telegramLink'] = telegram;
+          patch['googleLink'] = telegram;
 
           final fields = data['profileFields'];
 
