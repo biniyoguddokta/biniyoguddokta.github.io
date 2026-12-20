@@ -423,32 +423,95 @@ class HomeContentState extends State<HomeContent> {
         final payments = installmentRes['payments'] is List
             ? installmentRes['payments'] as List
             : const <dynamic>[];
+        String _cStr(Map c, List<String> keys) {
+          for (final k in keys) {
+            final v = c[k];
+            if (v != null && v.toString().trim().isNotEmpty) {
+              return v.toString().trim();
+            }
+          }
+          return '';
+        }
+        double _cNum(Map c, List<String> keys) {
+          for (final k in keys) {
+            final v = c[k];
+            if (v == null) continue;
+            final n = double.tryParse(v.toString().replaceAll(',', '').trim());
+            if (n != null) return n;
+          }
+          return 0;
+        }
         for (final raw in installmentRes['contracts'] as List) {
           if (raw is! Map) continue;
           final contract = Map<String, dynamic>.from(raw);
-          final contractId = (contract['ContractID'] ?? '').toString();
-          final paid = payments.where((payment) => payment is Map &&
-              (payment['ContractID'] ?? '').toString() == contractId).fold<double>(
+          final contractId = _cStr(contract, [
+            'ContractID',
+            'contractId',
+            'id',
+            'ID',
+          ]);
+          final paid = payments.where((payment) {
+            if (payment is! Map) return false;
+            final pid = (payment['ContractID'] ??
+                    payment['contractId'] ??
+                    '')
+                .toString();
+            return pid.isNotEmpty && pid == contractId;
+          }).fold<double>(
             0,
-            (sum, payment) => sum + (double.tryParse(
-              '${payment['Amount'] ?? 0}'.replaceAll(',', ''),
-            ) ?? 0),
+            (sum, payment) =>
+                sum +
+                (double.tryParse(
+                      '${(payment as Map)['Amount'] ?? payment['amount'] ?? 0}'
+                          .replaceAll(',', ''),
+                    ) ??
+                    0),
           );
-          final cost = double.tryParse(
-            '${contract['CostPrice'] ?? 0}'.replaceAll(',', ''),
-          ) ?? 0;
+          final cost = _cNum(contract, ['CostPrice', 'costPrice', 'cost']);
+          final sale = _cNum(contract, ['SalePrice', 'salePrice', 'sale']);
+          final down = _cNum(contract, ['DownPayment', 'downPayment', 'down']);
+          final memberName = _cStr(contract, [
+            'MemberName',
+            'memberName',
+            'CustomerName',
+            'customerName',
+            'name',
+            'Name',
+          ]);
+          final productName = _cStr(contract, [
+            'ProductName',
+            'productName',
+            'product',
+            'Product',
+          ]);
+          final startDate = _cStr(contract, [
+            'StartDate',
+            'startDate',
+            'Date',
+            'date',
+            'createdAt',
+          ]);
+          var status = _cStr(contract, ['Status', 'status']);
+          if (status.isEmpty) {
+            status = sale > 0 && sale <= (down + paid) ? 'সম্পন্ন' : 'সক্রিয়';
+          } else {
+            final s = status.toLowerCase();
+            if (s == 'active' || s == 'running' || s == 'open') {
+              status = 'সক্রিয়';
+            } else if (s == 'completed' || s == 'done' || s == 'paid') {
+              status = 'সম্পন্ন';
+            } else if (s == 'cancelled' || s == 'canceled') {
+              status = 'বাতিল';
+            }
+          }
           combinedInvestments.add({
-            'ProjectName': contract['ProductName'] ?? 'কিস্তিতে পণ্য',
-            'Sector': 'কিস্তিতে পণ্য • ${contract['MemberName'] ?? 'ক্রেতা উল্লেখ নেই'}',
+            'ProjectName': productName.isEmpty ? 'কিস্তিতে পণ্য' : productName,
+            'Sector':
+                'কিস্তিতে পণ্য • ${memberName.isEmpty ? 'ক্রেতা উল্লেখ নেই' : memberName}',
             'InvestAmount': cost,
-            'Status': (contract['Status'] ?? '').toString().isNotEmpty
-                ? contract['Status']
-                : ((double.tryParse('${contract['SalePrice'] ?? 0}') ?? 0) <=
-                        ((double.tryParse('${contract['DownPayment'] ?? 0}') ?? 0) + paid)
-                    ? 'সম্পন্ন'
-                    : 'সক্রিয়'),
-            'Date': contract['StartDate'],
-            '_sortDate': contract['StartDate'],
+            'Status': status,
+            'Date': startDate,
+            '_sortDate': startDate,
             '_sourceKind': 'installment',
             '_sourceId': contractId,
           });
