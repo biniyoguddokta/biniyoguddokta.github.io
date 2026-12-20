@@ -1398,7 +1398,67 @@ class FirestoreBackendService {
       record['updatedBy'] = uid;
       record['updatedAt'] = FieldValue.serverTimestamp();
 
+      // কিস্তি চুক্তি: camelCase + PascalCase দুটোই রাখা — হোম/বিনিয়োগ একইভাবে পড়বে
+      if (action == 'installmentSaveContract') {
+        void both(String camel, String pascal, dynamic value) {
+          if (value == null) return;
+          final s = value is String ? value.trim() : value;
+          if (s is String && s.isEmpty) return;
+          record[camel] = s;
+          record[pascal] = s;
+        }
+
+        both('memberName', 'MemberName', record['memberName'] ?? record['MemberName']);
+        both('memberPhone', 'MemberPhone', record['memberPhone'] ?? record['MemberPhone']);
+        both('productName', 'ProductName', record['productName'] ?? record['ProductName']);
+        both('costPrice', 'CostPrice', record['costPrice'] ?? record['CostPrice']);
+        both('salePrice', 'SalePrice', record['salePrice'] ?? record['SalePrice']);
+        both('downPayment', 'DownPayment', record['downPayment'] ?? record['DownPayment']);
+        both('startDate', 'StartDate', record['startDate'] ?? record['StartDate']);
+        both('months', 'Months', record['months'] ?? record['Months']);
+        both('address', 'Address', record['address'] ?? record['Address']);
+        both('guarantorName', 'GuarantorName', record['guarantorName'] ?? record['GuarantorName']);
+        both('guarantorPhone', 'GuarantorPhone', record['guarantorPhone'] ?? record['GuarantorPhone']);
+        both('note', 'Note', record['note'] ?? record['Note']);
+        both('memberType', 'MemberType', record['memberType'] ?? record['MemberType']);
+
+        final st = (record['status'] ?? record['Status'] ?? '').toString().trim();
+        if (st.isEmpty) {
+          record['status'] = 'সক্রিয়';
+          record['Status'] = 'সক্রিয়';
+        } else {
+          record['status'] = st;
+          record['Status'] = st;
+        }
+      }
+
+      if (action == 'installmentAddPayment') {
+        void both(String camel, String pascal, dynamic value) {
+          if (value == null) return;
+          final s = value is String ? value.trim() : value;
+          if (s is String && s.isEmpty) return;
+          record[camel] = s;
+          record[pascal] = s;
+        }
+        both('contractId', 'ContractID', record['contractId'] ?? record['ContractID']);
+        both('amount', 'Amount', record['amount'] ?? record['Amount']);
+        both('date', 'Date', record['date'] ?? record['Date']);
+        both('note', 'Note', record['note'] ?? record['Note']);
+      }
+
       final id = _id(record);
+      if (id.isNotEmpty) {
+        record['id'] = id;
+        record['ID'] = id;
+        if (action == 'installmentSaveContract') {
+          record['contractId'] = id;
+          record['ContractID'] = id;
+        }
+        if (action == 'installmentAddPayment') {
+          record['paymentId'] = id;
+          record['PaymentID'] = id;
+        }
+      }
 
       const legacyRoutes = {
         'installment_contracts':
