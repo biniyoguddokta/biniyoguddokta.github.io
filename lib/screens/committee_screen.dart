@@ -26,11 +26,8 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
     'সাংগঠনিক সম্পাদক',
     'কোষাধ্যক্ষ',
     'সহ-কোষাধ্যক্ষ',
-    'প্রচার সম্পাদক',
-    'দপ্তর সম্পাদক',
+    'প্রচার ও দপ্তর সম্পাদক',
     'অর্থ সম্পাদক',
-    'ক্রীড়া সম্পাদক',
-    'সাংস্কৃতিক সম্পাদক',
     'উপদেষ্টা',
     'পরিচালক',
     'কার্যকরী সদস্য',
@@ -84,6 +81,273 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
   String _photo(Map<String, dynamic> data) => _text(data, [
         'profilePicUrl', 'ProfilePicUrl', 'photoUrl', 'PhotoURL',
       ]);
+
+  // শুধু পদ নির্বাচনের জন্য একটি ছোট ডায়ালগ — "রোল থেকে পদ নির্ধারণ" ফ্লো-তে ব্যবহৃত হয়।
+  Future<String?> _pickRole() async {
+    String? selectedOption;
+    final controller = TextEditingController();
+
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final showCustomField = selectedOption == _otherOptionKey;
+          return AlertDialog(
+            title: const Text('কোন পদের জন্য সদস্য বাছাই করবেন?'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'তালিকা থেকে একটি পদ নির্বাচন করুন:',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ..._designationOptions.map((option) {
+                          final selected = selectedOption == option;
+                          return ChoiceChip(
+                            label: Text(option),
+                            selected: selected,
+                            selectedColor: _navy.withValues(alpha: 0.15),
+                            labelStyle: TextStyle(
+                              color: selected ? _navy : Colors.black87,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w400,
+                            ),
+                            side: BorderSide(
+                              color: selected ? _navy : Colors.grey.shade400,
+                            ),
+                            onSelected: (_) {
+                              setDialogState(() {
+                                selectedOption = option;
+                              });
+                            },
+                          );
+                        }),
+                        ChoiceChip(
+                          label: const Text(_otherOptionKey),
+                          selected: selectedOption == _otherOptionKey,
+                          selectedColor: _gold.withValues(alpha: 0.2),
+                          labelStyle: TextStyle(
+                            color: selectedOption == _otherOptionKey
+                                ? const Color(0xFF9A741E)
+                                : Colors.black87,
+                            fontWeight: selectedOption == _otherOptionKey
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                          ),
+                          side: BorderSide(
+                            color: selectedOption == _otherOptionKey
+                                ? const Color(0xFF9A741E)
+                                : Colors.grey.shade400,
+                          ),
+                          onSelected: (_) {
+                            setDialogState(() {
+                              selectedOption = _otherOptionKey;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    if (showCustomField) ...[
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(
+                          labelText: 'পদবি / দায়িত্ব লিখুন',
+                          hintText: 'যেমন: সভাপতি, কোষাধ্যক্ষ, প্রচার সম্পাদক',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('বাতিল'),
+              ),
+              FilledButton(
+                onPressed: (selectedOption == null)
+                    ? null
+                    : () {
+                        final result = selectedOption == _otherOptionKey
+                            ? controller.text.trim()
+                            : (selectedOption ?? '').trim();
+                        Navigator.pop(dialogContext, result);
+                      },
+                child: const Text('পরবর্তী'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.trim().isEmpty) return null;
+    return value.trim();
+  }
+
+  // রোল আগে বাছাই করে, তারপর সেই রোলের জন্য একাধিক সদস্যের নাম বাছাই করে
+  // একসাথে পদবি নির্ধারণ করার ফ্লো।
+  Future<void> _assignByRole() async {
+    if (!_isAdmin) return;
+    final role = await _pickRole();
+    if (role == null || !mounted) return;
+
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _members.get();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('সদস্যদের তালিকা আনা যায়নি: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final docs = snapshot.docs.toList()
+      ..sort((a, b) => _name(a.data()).compareTo(_name(b.data())));
+    if (docs.isEmpty || !mounted) return;
+
+    final selected = <String>{
+      for (final d in docs)
+        if (_designation(d.data()) == role) d.id,
+    };
+    String search = '';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final query = search.trim().toLowerCase();
+          final filtered = query.isEmpty
+              ? docs
+              : docs.where((d) {
+                  final data = d.data();
+                  return _name(data).toLowerCase().contains(query) ||
+                      _phone(data).toLowerCase().contains(query);
+                }).toList();
+
+          return AlertDialog(
+            title: Text('"$role" পদের জন্য সদস্য নির্বাচন করুন'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'নাম বা ফোন নম্বর দিয়ে খুঁজুন',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => setDialogState(() => search = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const Center(child: Text('কোনো সদস্য পাওয়া যায়নি।'))
+                        : ListView.builder(
+                            itemCount: filtered.length,
+                            itemBuilder: (context, index) {
+                              final doc = filtered[index];
+                              final data = doc.data();
+                              final name = _name(data);
+                              final currentRole = _designation(data);
+                              return CheckboxListTile(
+                                dense: true,
+                                value: selected.contains(doc.id),
+                                title: Text(
+                                    name.isEmpty ? 'নাম পাওয়া যায়নি' : name),
+                                subtitle: (currentRole.isNotEmpty &&
+                                        currentRole != role)
+                                    ? Text('বর্তমান পদ: $currentRole',
+                                        style: const TextStyle(fontSize: 12))
+                                    : null,
+                                onChanged: (checked) {
+                                  setDialogState(() {
+                                    if (checked == true) {
+                                      selected.add(doc.id);
+                                    } else {
+                                      selected.remove(doc.id);
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('বাতিল'),
+              ),
+              FilledButton(
+                onPressed: selected.isEmpty
+                    ? null
+                    : () => Navigator.pop(dialogContext, true),
+                child: const Text('নির্ধারণ করুন'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final id in selected) {
+        batch.set(
+          _members.doc(id),
+          {
+            'designation': role,
+            'Designation': role,
+            'position': role,
+            'Position': role,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      }
+      await batch.commit();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '${selected.length} জন সদস্যকে "$role" পদে নির্ধারণ করা হয়েছে।'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('পদবি আপডেট হয়নি: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   Future<void> _editDesignation(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
@@ -341,6 +605,14 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
         backgroundColor: _navy,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          if (_isAdmin)
+            IconButton(
+              tooltip: 'ভূমিকা অনুযায়ী পদ দিন',
+              onPressed: _assignByRole,
+              icon: const Icon(Icons.assignment_ind_outlined),
+            ),
+        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _members.snapshots(),
@@ -422,6 +694,48 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                       ),
                       const Icon(Icons.verified_user_rounded,
                           color: _gold, size: 25),
+                    ],
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? _gold.withValues(alpha: 0.12)
+                        : _gold.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _gold.withValues(alpha: 0.55),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: _gold.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.history_toggle_off_rounded,
+                            color: Color(0xFF9A741E), size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'পরিচালনা কমিটির মেয়াদ: ২ বছর',
+                          style: TextStyle(
+                            color: isDark
+                                ? const Color(0xFFE8C97A)
+                                : const Color(0xFF9A741E),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
