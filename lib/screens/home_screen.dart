@@ -36,7 +36,7 @@ import '../services/loss_project_service.dart';
 import '../services/stock_service.dart';
 import '../services/dealership_service.dart';
 import '../services/online_business_service.dart';
-import 'pledge_documents_screen.dart';
+import 'sms_charges_screen.dart';
 // ১. Import যোগ করুন — অন্য screen import-এর পাশে:
 import 'stock_screen.dart';
 import 'dealership_dashboard_page.dart';
@@ -136,14 +136,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     builder: (c) => const LateFeeScreen(),
                   ),
                 );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.description_outlined, color: Color(0xFFD0A522)),
-              title: const Text("অঙ্গীকারনামা"),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (c) => const PledgeDocumentsScreen()));
               },
             ),
             ListTile(
@@ -603,6 +595,7 @@ class HomeContentState extends State<HomeContent> {
 
         for (var tx in responseRows) {
           String type = tx['Type'].toString().trim();
+          if (type == 'বিলম্ব ফী' || type == 'বিলম্ব ফি' || type == 'জরিমানা') continue;
 
           double amount =
               double.tryParse(tx['Amount'].toString().replaceAll(',', '').trim()) ?? 0.0;
@@ -630,7 +623,7 @@ class HomeContentState extends State<HomeContent> {
             if (type == 'খরচ') tempTotalExpenseAmount += amount;
             if (type == 'আয়') tempTotalIncomeAmount += amount;
 
-            if (type == 'জমা' || type == 'আয়' || type == 'বিলম্ব ফী') {
+            if (type == 'জমা' || type == 'আয়') {
               tempTotalAssets += amount;
             } else if (type == 'বিনিয়োগ' || type == 'খরচ') {
               tempTotalAssets -= amount;
@@ -992,7 +985,8 @@ class HomeContentState extends State<HomeContent> {
     final startOfToday = DateTime(now.year, now.month, now.day);
 
     return recentTransactions.where((tx) {
-      final rawType = (tx is Map ? tx['Type'] : null)?.toString().trim() ?? '';
+      final rawType = (tx is Map ? (tx['Type'] ?? tx['type']) : null)?.toString().trim() ?? '';
+      if (rawType == 'বিলম্ব ফী' || rawType == 'বিলম্ব ফি' || rawType == 'জরিমানা') return false;
       final normalizedType = rawType.replaceAll('য়', 'য়');
       final selectedType = _recentTypeFilter.replaceAll('য়', 'য়');
 
@@ -1020,8 +1014,6 @@ class HomeContentState extends State<HomeContent> {
     switch (normalized) {
       case 'জমা':
       case 'আয়':
-      case 'বিলম্ব ফী':
-        return const Color(0xFF079B25);
       case 'খরচ':
         return const Color(0xFFE51C23);
       case 'বিনিয়োগ':
@@ -1042,8 +1034,6 @@ class HomeContentState extends State<HomeContent> {
         return Icons.savings_rounded;
       case 'বিনিয়োগ':
         return Icons.trending_up_rounded;
-      case 'বিলম্ব ফী':
-        return Icons.warning_amber_rounded;
       default:
         return Icons.receipt_long_rounded;
     }
@@ -1312,7 +1302,6 @@ class HomeContentState extends State<HomeContent> {
               final isPositive = const [
                 'জমা',
                 'আয়',
-                'বিলম্ব ফী',
               ].contains(normalizedType);
               final amount = double.tryParse(
                     (tx['Amount'] ?? '0')
@@ -2050,15 +2039,55 @@ class HomeContentState extends State<HomeContent> {
 
             // SMS
 
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 15),
-              child: Text(
-                "SMS",
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey,
-                ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    "SMS",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey,
+                    ),
+                  ),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SmsChargesScreen(),
+                        ),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF26364A)
+                              : const Color(0xFFEAF1FF),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: const Color(0xFF8DB5F5),
+                          ),
+                        ),
+                        child: const Text(
+                          'চার্জ দেখুন',
+                          style: TextStyle(
+                            color: Color(0xFF142F52),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -2353,79 +2382,103 @@ class HomeContentState extends State<HomeContent> {
 
             const SizedBox(height: 30),
 
-            // ভাষা পরিবর্তন
-
+            // ভাষা পরিবর্তন — Design 1
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 15,
-                vertical: 10,
-              ),
+              padding: const EdgeInsets.fromLTRB(15, 10, 15, 8),
               child: Container(
-                padding: const EdgeInsets.all(15),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.grey[800]
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(
-                    color: Colors.grey.shade200,
-                  ),
+                  color: isDark ? const Color(0xFF202A38) : const Color(0xFFF0F5FF),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: const Color(0xFFBFD2F5)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.translate,
-                      color: Color(0xFF142F52),
+                    Container(
+                      width: 42, height: 42,
+                      decoration: const BoxDecoration(color: Color(0xFFDCE9FF), shape: BoxShape.circle),
+                      child: const Icon(Icons.language_rounded, color: Color(0xFF142F52)),
                     ),
-                    const SizedBox(width: 15),
-                    const Expanded(
-                      child: Text(
-                        "অ্যাপের ভাষা",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ValueListenableBuilder<Locale>(
+                        valueListenable: localeNotifier,
+                        builder: (context, locale, _) => Container(
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.grey[900] : Colors.white,
+                            borderRadius: BorderRadius.circular(25),
+                            border: Border.all(color: const Color(0xFFBFD2F5), width: 1.4),
+                          ),
+                          child: Row(children: [
+                            Expanded(child: InkWell(
+                              borderRadius: BorderRadius.circular(25),
+                              onTap: () async {
+                                localeNotifier.value = const Locale('bn');
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setString('app_language', 'bn');
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: locale.languageCode == 'bn' ? const Color(0xFF0D3268) : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(25),
+                                ),
+                                alignment: Alignment.center,
+                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  if (locale.languageCode == 'bn') const Icon(Icons.check_rounded, color: Colors.white, size: 19),
+                                  if (locale.languageCode == 'bn') const SizedBox(width: 5),
+                                  Text('বাংলা', style: TextStyle(fontWeight: FontWeight.w700, color: locale.languageCode == 'bn' ? Colors.white : (isDark ? Colors.white : const Color(0xFF142F52)))),
+                                ]),
+                              ),
+                            )),
+                            Container(width: 1, height: 25, color: const Color(0xFFCAD6EA)),
+                            Expanded(child: InkWell(
+                              borderRadius: BorderRadius.circular(25),
+                              onTap: () async {
+                                localeNotifier.value = const Locale('en');
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setString('app_language', 'en');
+                              },
+                              child: Container(
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: locale.languageCode == 'en' ? const Color(0xFF0D3268) : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(25),
+                                ),
+                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  if (locale.languageCode == 'en') const Icon(Icons.check_rounded, color: Colors.white, size: 19),
+                                  if (locale.languageCode == 'en') const SizedBox(width: 5),
+                                  Text('English', style: TextStyle(fontWeight: FontWeight.w700, color: locale.languageCode == 'en' ? Colors.white : (isDark ? Colors.white : const Color(0xFF142F52)))),
+                                ]),
+                              ),
+                            )),
+                          ]),
                         ),
-                      ),
-                    ),
-                    ValueListenableBuilder<Locale>(
-                      valueListenable: localeNotifier,
-                      builder: (context, locale, _) => SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'bn', label: Text('বাংলা')),
-                          ButtonSegment(value: 'en', label: Text('English')),
-                        ],
-                        selected: {locale.languageCode},
-                        onSelectionChanged: (values) async {
-                          final value = values.first;
-                          localeNotifier.value = Locale(value);
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString('app_language', value);
-                        },
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-
-            const SizedBox(height: 30),
-
-            // App footer
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
-              child: Center(
-                child: Text(
-                  '© 2026 বিনিয়োগ উদ্যোক্তা',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: isDark
-                        ? const Color(0xFFD0A522).withOpacity(.85)
-                        : const Color(0xFF142F52).withOpacity(.78),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: .2,
-                  ),
+              padding: const EdgeInsets.fromLTRB(15, 8, 15, 22),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 14),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF202A38) : const Color(0xFFEAF1FF),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFCADBFA)),
                 ),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(width: 35, height: 1.4, color: const Color(0xFF315A91)),
+                  const SizedBox(width: 14),
+                  const Icon(Icons.copyright_rounded, color: Color(0xFF0D3268), size: 25),
+                  const SizedBox(width: 10),
+                  const Flexible(child: Text('২০২৬ বিনিয়োগ উদ্যোক্তা', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF0D3268), fontWeight: FontWeight.w800, fontSize: 15))),
+                  const SizedBox(width: 14),
+                  Container(width: 35, height: 1.4, color: const Color(0xFF315A91)),
+                ]),
               ),
             ),
           ],
