@@ -6,6 +6,23 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import 'app_settings_screen.dart';
+import 'guide_screen.dart';
+import 'add_member_screen.dart';
+import 'add_transaction_screen.dart';
+import 'more_screen.dart';
+import 'loss_project_screen.dart';
+import 'dealership_dashboard_page.dart';
+import 'late_fee_screen.dart';
+import 'constitution_screen.dart';
+import 'committee_screen.dart';
+import 'bank_screen.dart';
+import 'due_list_screen.dart';
+import 'meeting_screen.dart';
+import 'collection_screen.dart';
+import 'installment_product_screen.dart';
+import 'investment_screen.dart';
+import 'members_screen.dart';
 import '../services/pdf_document_service.dart';
 import '../services/reminder_service.dart';
 import '../services/backup_service.dart';
@@ -38,6 +55,7 @@ class _FeatureTile extends StatelessWidget {
 }
 
 
+
 class SmartSearchScreen extends StatefulWidget {
   const SmartSearchScreen({super.key});
   @override
@@ -51,17 +69,26 @@ class _SmartSearchScreenState extends State<SmartSearchScreen> {
   String _kind = 'সব';
   DateTimeRange? _range;
   List<Map<String, dynamic>> _rows = [];
+  String _userRole = 'Member';
+  String _userName = '';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _bootstrap();
   }
 
   @override
   void dispose() {
     _query.dispose();
     super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    final prefs = await SharedPreferences.getInstance();
+    _userRole = prefs.getString('userRole') ?? 'Member';
+    _userName = prefs.getString('userName') ?? '';
+    await _load();
   }
 
   List<Map<String, dynamic>> _asRows(dynamic value, String kind) {
@@ -73,62 +100,394 @@ class _SmartSearchScreenState extends State<SmartSearchScreen> {
     }).toList();
   }
 
+  /// হোম মেনু / ড্রয়ার / অ্যাপ পেজ ক্যাটালগ — শুধু অ্যাপের অংশ
+  List<Map<String, dynamic>> _appPageCatalog() {
+    const pages = <Map<String, String>>[
+      {
+        'id': 'members',
+        'title': 'সদস্য তালিকা',
+        'subtitle': 'সকল সদস্য দেখুন ও পরিচালনা করুন',
+        'keywords': 'সদস্য member members তালিকা প্রোফাইল',
+      },
+      {
+        'id': 'add_member',
+        'title': 'নতুন সদস্য',
+        'subtitle': 'সদস্য যোগ করুন',
+        'keywords': 'সদস্য যোগ add member নতুন',
+      },
+      {
+        'id': 'deposit',
+        'title': 'জমা',
+        'subtitle': 'সদস্য জমা ও সঞ্চয়',
+        'keywords': 'জমা সঞ্চয় deposit savings',
+      },
+      {
+        'id': 'expense',
+        'title': 'খরচ',
+        'subtitle': 'খরচের হিসাব',
+        'keywords': 'খরচ ব্যয় expense',
+      },
+      {
+        'id': 'income',
+        'title': 'আয়',
+        'subtitle': 'আয়ের হিসাব',
+        'keywords': 'আয় আয় income',
+      },
+      {
+        'id': 'transactions',
+        'title': 'সব লেনদেন',
+        'subtitle': 'সম্পূর্ণ লেনদেনের ইতিহাস',
+        'keywords': 'লেনদেন history transaction হিসাব',
+      },
+      {
+        'id': 'investment',
+        'title': 'বিনিয়োগ',
+        'subtitle': 'বিনিয়োগ প্রকল্প ও লাভ',
+        'keywords': 'বিনিয়োগ investment প্রজেক্ট প্রকল্প লাভ',
+      },
+      {
+        'id': 'murabaha',
+        'title': 'মুরাবাহা / কিস্তি',
+        'subtitle': 'কিস্তিতে পণ্য চুক্তি',
+        'keywords': 'মুরাবাহা কিস্তি installment contract চুক্তি',
+      },
+      {
+        'id': 'stock',
+        'title': 'স্টক ব্যবসা',
+        'subtitle': 'স্টক ক্রয়-বিক্রয়',
+        'keywords': 'স্টক stock ব্যবসা inventory',
+      },
+      {
+        'id': 'dealership',
+        'title': 'ডিলারশিপ',
+        'subtitle': 'ডিলারশিপ ড্যাশবোর্ড',
+        'keywords': 'ডিলারশিপ dealer dealership',
+      },
+      {
+        'id': 'online',
+        'title': 'অনলাইন ব্যবসা',
+        'subtitle': 'অনলাইন অর্ডার ও বিক্রয়',
+        'keywords': 'অনলাইন online ব্যবসা',
+      },
+      {
+        'id': 'bank',
+        'title': 'ব্যাংক',
+        'subtitle': 'ব্যাংক ও অবশিষ্ট জমা',
+        'keywords': 'ব্যাংক bank নগদ cash',
+      },
+      {
+        'id': 'due',
+        'title': 'বকেয়া তালিকা',
+        'subtitle': 'যারা জমা দেননি',
+        'keywords': 'বকেয়া due বাকি জমা',
+      },
+      {
+        'id': 'collection',
+        'title': 'আদায় / কালেকশন',
+        'subtitle': 'খাতভিত্তিক আদায়',
+        'keywords': 'আদায় collection কালেকশন',
+      },
+      {
+        'id': 'meeting',
+        'title': 'সভা',
+        'subtitle': 'সভার নোটিশ ও রেকর্ড',
+        'keywords': 'সভা meeting মিটিং',
+      },
+      {
+        'id': 'notice',
+        'title': 'বিজ্ঞপ্তি',
+        'subtitle': 'নোটিশ বোর্ড',
+        'keywords': 'বিজ্ঞপ্তি notice নোটিশ',
+      },
+      {
+        'id': 'committee',
+        'title': 'কমিটি',
+        'subtitle': 'কমিটি সদস্য',
+        'keywords': 'কমিটি committee',
+      },
+      {
+        'id': 'constitution',
+        'title': 'গঠনতন্ত্র',
+        'subtitle': 'সমিতির নিয়মাবলি',
+        'keywords': 'গঠনতন্ত্র constitution নিয়ম',
+      },
+      {
+        'id': 'report',
+        'title': 'রিপোর্ট',
+        'subtitle': 'আর্থিক রিপোর্ট',
+        'keywords': 'রিপোর্ট report আর্থিক',
+      },
+      {
+        'id': 'salary',
+        'title': 'বেতন',
+        'subtitle': 'কর্মী বেতন',
+        'keywords': 'বেতন salary কর্মী',
+      },
+      {
+        'id': 'late_fee',
+        'title': 'বিলম্ব ফি',
+        'subtitle': 'লেইট ফি হিসাব',
+        'keywords': 'বিলম্ব late fee ফি',
+      },
+      {
+        'id': 'loss',
+        'title': 'লস প্রজেক্ট',
+        'subtitle': 'ক্ষতির প্রকল্প',
+        'keywords': 'লস loss ক্ষতি',
+      },
+      {
+        'id': 'more',
+        'title': 'প্রোফাইল / More',
+        'subtitle': 'প্রোফাইল, স্টেটমেন্ট, সেটিংস',
+        'keywords': 'প্রোফাইল more স্টেটমেন্ট উত্তোলন সেটিংস',
+      },
+      {
+        'id': 'settings',
+        'title': 'অ্যাপ সেটিংস',
+        'subtitle': 'সেটিংস পরিবর্তন',
+        'keywords': 'সেটিংস settings',
+      },
+      {
+        'id': 'guide',
+        'title': 'গাইড',
+        'subtitle': 'ব্যবহার নির্দেশিকা',
+        'keywords': 'গাইড guide সাহায্য help',
+      },
+      {
+        'id': 'advanced',
+        'title': 'উন্নত ফিচার',
+        'subtitle': 'রসিদ, ব্যাকআপ, রিপোর্ট',
+        'keywords': 'উন্নত advanced backup audit',
+      },
+      {
+        'id': 'add_tx',
+        'title': 'নতুন লেনদেন',
+        'subtitle': 'জমা/খরচ/আয় যোগ',
+        'keywords': 'লেনদেন যোগ add transaction',
+      },
+    ];
+
+    return pages
+        .map(
+          (p) => <String, dynamic>{
+            '_recordType': 'পেজ',
+            '_pageId': p['id'],
+            'Name': p['title'],
+            'title': p['title'],
+            'subtitle': p['subtitle'],
+            'keywords': p['keywords'],
+            'Type': 'পেজ / মেনু',
+          },
+        )
+        .toList();
+  }
+
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final responses = await Future.wait([
         ApiService.getAllMembers(),
         ApiService.getTransactions(),
         ApiService.getInvestments(),
+        ApiService.getInstallmentData().catchError((_) => null),
       ]);
+
+      final installment = responses[3];
+      final contracts = installment is Map && installment['contracts'] is List
+          ? installment['contracts'] as List
+          : const <dynamic>[];
+
       final rows = <Map<String, dynamic>>[
+        ..._appPageCatalog(),
         ..._asRows(responses[0], 'সদস্য'),
         ..._asRows(responses[1], 'লেনদেন'),
         ..._asRows(responses[2], 'বিনিয়োগ'),
+        ..._asRows(contracts, 'কিস্তি'),
       ];
-      if (mounted) setState(() { _rows = rows; _loading = false; });
+
+      if (mounted) {
+        setState(() {
+          _rows = rows;
+          _loading = false;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() { _error = 'তথ্য লোড করা যায়নি: $e'; _loading = false; });
+      if (mounted) {
+        setState(() {
+          _error = 'তথ্য লোড করা যায়নি: $e';
+          _loading = false;
+        });
+      }
     }
   }
 
   DateTime? _dateOf(Map<String, dynamic> row) {
-    for (final key in ['Date', 'date', 'StartDate', 'startDate', 'CreatedAt', 'createdAt']) {
+    for (final key in [
+      'Date',
+      'date',
+      'StartDate',
+      'startDate',
+      'CreatedAt',
+      'createdAt',
+    ]) {
       final value = row[key];
       if (value == null || value.toString().trim().isEmpty) continue;
       final parsed = DateTime.tryParse(value.toString());
       if (parsed != null) return parsed;
       final parts = value.toString().split(RegExp(r'[/.-]'));
       if (parts.length == 3) {
-        final a = int.tryParse(parts[0]), b = int.tryParse(parts[1]), c = int.tryParse(parts[2]);
+        final a = int.tryParse(parts[0]);
+        final b = int.tryParse(parts[1]);
+        final c = int.tryParse(parts[2]);
         if (a != null && b != null && c != null) {
-          try { return a > 999 ? DateTime(a, b, c) : DateTime(c, b, a); } catch (_) {}
+          try {
+            return a > 999 ? DateTime(a, b, c) : DateTime(c, b, a);
+          } catch (_) {}
         }
       }
     }
     return null;
   }
 
-  List<Map<String, dynamic>> get _filtered {
-    final q = _query.text.trim().toLowerCase();
-    return _rows.where((row) {
-      if (_kind != 'সব' && row['_recordType'] != _kind) return false;
-      if (q.isNotEmpty && !row.entries.any((e) =>
-          !e.key.startsWith('_') && e.value.toString().toLowerCase().contains(q))) return false;
-      if (_range != null) {
-        final date = _dateOf(row);
-        if (date == null) return false;
-        final from = DateTime(_range!.start.year, _range!.start.month, _range!.start.day);
-        final to = DateTime(_range!.end.year, _range!.end.month, _range!.end.day, 23, 59, 59);
-        if (date.isBefore(from) || date.isAfter(to)) return false;
+  int _score(Map<String, dynamic> row, String q) {
+    if (q.isEmpty) return 0;
+    final fields = <String>[
+      (row['Name'] ?? '').toString(),
+      (row['MemberName'] ?? row['memberName'] ?? '').toString(),
+      (row['ProjectName'] ?? row['projectName'] ?? '').toString(),
+      (row['ProductName'] ?? row['productName'] ?? '').toString(),
+      (row['Phone'] ?? row['phone'] ?? '').toString(),
+      (row['Type'] ?? row['type'] ?? '').toString(),
+      (row['Note'] ?? row['note'] ?? '').toString(),
+      (row['Sector'] ?? row['sector'] ?? '').toString(),
+      (row['subtitle'] ?? '').toString(),
+      (row['keywords'] ?? '').toString(),
+      (row['Amount'] ?? row['amount'] ?? '').toString(),
+      (row['_recordType'] ?? '').toString(),
+    ];
+
+    var best = 0;
+    for (final raw in fields) {
+      final f = raw.toLowerCase().trim();
+      if (f.isEmpty) continue;
+      if (f == q) {
+        best = 100;
+        break;
       }
-      return true;
-    }).toList();
+      if (f.startsWith(q)) {
+        best = best < 80 ? 80 : best;
+      } else if (f.contains(q)) {
+        best = best < 50 ? 50 : best;
+      }
+      // multi-word: all tokens present
+      final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
+      if (tokens.length > 1 && tokens.every((t) => f.contains(t))) {
+        best = best < 70 ? 70 : best;
+      }
+    }
+    // type boost for exact kind filter already applied
+    if ((row['_recordType'] ?? '') == 'পেজ' && best > 0) {
+      best += 5;
+    }
+    return best;
   }
 
-  String _title(Map<String, dynamic> row) =>
-      (row['Name'] ?? row['MemberName'] ?? row['ProjectName'] ??
-       row['Phone'] ?? row['Type'] ?? 'রেকর্ড').toString();
+  List<Map<String, dynamic>> get _filtered {
+    final q = _query.text.trim().toLowerCase();
+
+    // অযথা আগে থেকে লিস্ট দেখাবে না — খালি সার্চে ফলাফল খালি
+    if (q.isEmpty) return <Map<String, dynamic>>[];
+
+    final scored = <Map<String, dynamic>>[];
+    for (final row in _rows) {
+      final type = (row['_recordType'] ?? '').toString();
+      if (_kind != 'সব' && type != _kind) continue;
+
+      if (_range != null && type != 'পেজ') {
+        final date = _dateOf(row);
+        if (date == null) continue;
+        final from = DateTime(
+          _range!.start.year,
+          _range!.start.month,
+          _range!.start.day,
+        );
+        final to = DateTime(
+          _range!.end.year,
+          _range!.end.month,
+          _range!.end.day,
+          23,
+          59,
+          59,
+        );
+        if (date.isBefore(from) || date.isAfter(to)) continue;
+      }
+
+      final s = _score(row, q);
+      if (s <= 0) continue;
+      final copy = Map<String, dynamic>.from(row);
+      copy['_score'] = s;
+      scored.add(copy);
+    }
+
+    scored.sort((a, b) {
+      final sa = (a['_score'] as int?) ?? 0;
+      final sb = (b['_score'] as int?) ?? 0;
+      if (sb != sa) return sb.compareTo(sa);
+      return _title(a).compareTo(_title(b));
+    });
+    return scored;
+  }
+
+  String _title(Map<String, dynamic> row) {
+    final type = (row['_recordType'] ?? '').toString();
+    if (type == 'লেনদেন') {
+      final member = (row['MemberName'] ?? row['memberName'] ?? '').toString();
+      final t = (row['Type'] ?? row['type'] ?? '').toString();
+      if (member.isNotEmpty && t.isNotEmpty) return '$t • $member';
+      if (t.isNotEmpty) return t;
+    }
+    if (type == 'কিস্তি') {
+      final product =
+          (row['ProductName'] ?? row['productName'] ?? 'কিস্তি চুক্তি')
+              .toString();
+      final member = (row['MemberName'] ?? row['memberName'] ?? '').toString();
+      return member.isEmpty ? product : '$product • $member';
+    }
+    return (row['Name'] ??
+            row['MemberName'] ??
+            row['memberName'] ??
+            row['ProjectName'] ??
+            row['projectName'] ??
+            row['ProductName'] ??
+            row['productName'] ??
+            row['Phone'] ??
+            row['Type'] ??
+            'রেকর্ড')
+        .toString();
+  }
+
+  String _subtitle(Map<String, dynamic> row) {
+    final type = (row['_recordType'] ?? '').toString();
+    if (type == 'পেজ') {
+      return (row['subtitle'] ?? 'অ্যাপ পেজ').toString();
+    }
+    if (type == 'সদস্য') {
+      return 'ফোন: ${row['Phone'] ?? row['phone'] ?? '—'}';
+    }
+    if (type == 'লেনদেন') {
+      return '৳ ${row['Amount'] ?? row['amount'] ?? 0}  •  ${row['Date'] ?? row['date'] ?? ''}';
+    }
+    if (type == 'বিনিয়োগ') {
+      return '৳ ${row['InvestAmount'] ?? row['investAmount'] ?? 0}  •  ${row['Status'] ?? row['status'] ?? ''}';
+    }
+    if (type == 'কিস্তি') {
+      return 'ক্রয় ৳ ${row['CostPrice'] ?? row['costPrice'] ?? 0}  •  ${row['Status'] ?? row['status'] ?? 'চলমান'}';
+    }
+    return type;
+  }
 
   Future<void> _chooseRange() async {
     final now = DateTime.now();
@@ -142,76 +501,309 @@ class _SmartSearchScreenState extends State<SmartSearchScreen> {
     if (mounted) setState(() => _range = selected);
   }
 
+  Future<void> _openRow(Map<String, dynamic> row) async {
+    final type = (row['_recordType'] ?? '').toString();
+    final isAdmin = _userRole.trim().toLowerCase() == 'admin';
+
+    if (type == 'পেজ') {
+      final id = (row['_pageId'] ?? '').toString();
+      Widget? page;
+      switch (id) {
+        case 'members':
+          page = const MembersScreen();
+          break;
+        case 'add_member':
+          page = const AddMemberScreen();
+          break;
+        case 'deposit':
+          page = AddTransactionScreen(type: 'জমা');
+          break;
+        case 'expense':
+          page = AddTransactionScreen(type: 'খরচ');
+          break;
+        case 'income':
+          page = AddTransactionScreen(type: 'আয়');
+          break;
+        case 'transactions':
+          page = null;
+          break;
+        case 'investment':
+          page = InvestmentScreen(userRole: _userRole);
+          break;
+        case 'murabaha':
+          page = InstallmentProductScreen(userRole: _userRole);
+          break;
+        case 'stock':
+          page = null;
+          break;
+        case 'dealership':
+          page = DealershipDashboardPage(
+            isAdmin: isAdmin,
+            userName: _userName,
+          );
+          break;
+        case 'online':
+          page = null;
+          break;
+        case 'bank':
+          page = const BankScreen();
+          break;
+        case 'due':
+          page = const DueListScreen();
+          break;
+        case 'collection':
+          page = const CollectionScreen();
+          break;
+        case 'meeting':
+          page = const MeetingScreen();
+          break;
+        case 'notice':
+          page = null;
+          break;
+        case 'committee':
+          page = CommitteeScreen(userRole: _userRole);
+          break;
+        case 'constitution':
+          page = const ConstitutionScreen();
+          break;
+        case 'report':
+          page = null;
+          break;
+        case 'salary':
+          page = null;
+          break;
+        case 'late_fee':
+          page = const LateFeeScreen();
+          break;
+        case 'loss':
+          page = const LossProjectScreen();
+          break;
+        case 'more':
+          page = const MoreScreen();
+          break;
+        case 'settings':
+          page = const AppSettingsScreen();
+          break;
+        case 'guide':
+          page = const GuideScreen();
+          break;
+        case 'advanced':
+          page = const AdvancedFeaturesScreen();
+          break;
+        case 'add_tx':
+          page = const AddTransactionScreen(type: 'জমা');
+          break;
+      }
+      if (!mounted) return;
+      if (page == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('“${row['Name'] ?? 'এই পেজ'}” খোলা যাচ্ছে — হোম মেনু থেকেও যেতে পারেন')),
+        );
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => page!),
+      );
+      return;
+    }
+
+    if (type == 'সদস্য') {
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const MembersScreen()),
+      );
+      return;
+    }
+    if (type == 'বিনিয়োগ') {
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => InvestmentScreen(userRole: _userRole),
+        ),
+      );
+      return;
+    }
+    if (type == 'কিস্তি') {
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => InstallmentProductScreen(userRole: _userRole),
+        ),
+      );
+      return;
+    }
+    if (type == 'লেনদেন') {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('লেনদেনের বিস্তারিত হোমের সাম্প্রতিক লেনদেন থেকে দেখুন')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
+    final qEmpty = _query.text.trim().isEmpty;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('স্মার্ট সার্চ'),
         backgroundColor: _teal,
         foregroundColor: Colors.white,
-        actions: [IconButton(tooltip: 'রিফ্রেশ', onPressed: _load, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(
+            tooltip: 'রিফ্রেশ',
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          child: TextField(
-            controller: _query,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: 'নাম, ফোন, লেনদেন বা প্রকল্প লিখুন',
-              suffixIcon: IconButton(onPressed: () { _query.clear(); setState(() {}); }, icon: const Icon(Icons.clear)),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: TextField(
+              controller: _query,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: 'নাম, ফোন, পেজ, লেনদেন বা প্রকল্প লিখুন',
+                suffixIcon: IconButton(
+                  onPressed: () {
+                    _query.clear();
+                    setState(() {});
+                  },
+                  icon: const Icon(Icons.clear),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          child: Row(children: [
-            Expanded(child: DropdownButtonFormField<String>(
-              value: _kind,
-              decoration: const InputDecoration(labelText: 'রেকর্ডের ধরন', border: OutlineInputBorder(), isDense: true),
-              items: ['সব', 'সদস্য', 'লেনদেন', 'বিনিয়োগ'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-              onChanged: (v) => setState(() => _kind = v ?? 'সব'),
-            )),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: _chooseRange,
-              icon: const Icon(Icons.date_range),
-              label: Text(_range == null ? 'তারিখ' : 'তারিখ নির্বাচিত'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _kind,
+                    decoration: const InputDecoration(
+                      labelText: 'রেকর্ডের ধরন',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      'সব',
+                      'পেজ',
+                      'সদস্য',
+                      'লেনদেন',
+                      'বিনিয়োগ',
+                      'কিস্তি',
+                    ]
+                        .map(
+                          (v) => DropdownMenuItem(value: v, child: Text(v)),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _kind = v ?? 'সব'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _chooseRange,
+                  icon: const Icon(Icons.date_range),
+                  label: Text(_range == null ? 'তারিখ' : 'তারিখ নির্বাচিত'),
+                ),
+                if (_range != null)
+                  IconButton(
+                    onPressed: () => setState(() => _range = null),
+                    icon: const Icon(Icons.close),
+                  ),
+              ],
             ),
-            if (_range != null)
-              IconButton(onPressed: () => setState(() => _range = null), icon: const Icon(Icons.close)),
-          ]),
-        ),
-        if (_loading) const LinearProgressIndicator(),
-        if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-          child: Align(alignment: Alignment.centerLeft, child: Text('ফলাফল: ${filtered.length} / ${_rows.length}', style: const TextStyle(fontWeight: FontWeight.bold))),
-        ),
-        Expanded(child: _loading && _rows.isEmpty
-          ? const Center(child: CircularProgressIndicator())
-          : filtered.isEmpty
-            ? const Center(child: Text('কোনো মিল পাওয়া যায়নি'))
-            : ListView.separated(
-                itemCount: filtered.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final row = filtered[index];
-                  final details = row.entries.where((e) => !e.key.startsWith('_')).take(5)
-                      .map((e) => '${e.key}: ${e.value}').join(' • ');
-                  return ListTile(
-                    leading: CircleAvatar(child: Icon(row['_recordType'] == 'সদস্য'
-                      ? Icons.person_outline : row['_recordType'] == 'বিনিয়োগ'
-                      ? Icons.trending_up : Icons.receipt_long)),
-                    title: Text(_title(row)),
-                    subtitle: Text('${row['_recordType']}  •  $details', maxLines: 2, overflow: TextOverflow.ellipsis),
-                  );
-                },
-              )),
-      ]),
+          ),
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                qEmpty
+                    ? 'খুঁজতে উপরে লিখুন — ফলাফল এখানে দেখাবে'
+                    : 'ফলাফল: ${filtered.length}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          Expanded(
+            child: _loading && _rows.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : qEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'সদস্য, লেনদেন, বিনিয়োগ, কিস্তি বা মেনু পেজের নাম লিখে খুঁজুন।\nখালি অবস্থায় কোনো তালিকা দেখানো হয় না।',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.black54, height: 1.4),
+                          ),
+                        ),
+                      )
+                    : filtered.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'কোনো মিল পাওয়া যায়নি',
+                              style: TextStyle(color: Colors.black54),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final row = filtered[index];
+                              final type =
+                                  (row['_recordType'] ?? '').toString();
+                              return ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: _teal.withOpacity(.1),
+                                  child: Icon(
+                                    type == 'পেজ'
+                                        ? Icons.apps_rounded
+                                        : type == 'সদস্য'
+                                            ? Icons.person_outline
+                                            : type == 'বিনিয়োগ'
+                                                ? Icons.trending_up
+                                                : type == 'কিস্তি'
+                                                    ? Icons.shopping_bag_outlined
+                                                    : Icons.receipt_long,
+                                    color: _teal,
+                                  ),
+                                ),
+                                title: Text(
+                                  _title(row),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text('$type  •  ${_subtitle(row)}'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _openRow(row),
+                              );
+                            },
+                          ),
+          ),
+        ],
+      ),
     );
   }
 }
