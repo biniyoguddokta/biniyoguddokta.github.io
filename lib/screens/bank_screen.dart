@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -63,26 +64,58 @@ class _BankScreenState extends State<BankScreen> {
       );
       if (img == null) return;
 
+      // img.path অনেক সময় এমন একটি ক্যাশ/কনটেন্ট প্রোভাইডার পাথ থেকে আসে যা
+      // অ্যাপের ডকুমেন্টস ফোল্ডারের চেয়ে আলাদা স্টোরেজ ভলিউমে থাকে। সেক্ষেত্রে
+      // File(...).copy() ব্যর্থ হয়ে "Invalid cross-device link" জাতীয় ত্রুটি
+      // দেয় এবং লোগো আপলোড হয় না। তাই copy() না করে সরাসরি বাইট পড়ে নতুন
+      // ফাইলে লেখা হচ্ছে — এটি সব ডিভাইস/স্টোরেজ ভলিউমে নির্ভরযোগ্যভাবে কাজ করে।
+      final bytes = await img.readAsBytes();
+
       final dir = await getApplicationDocumentsDirectory();
-      final ext = img.path.contains('.') ? img.path.split('.').last : 'png';
-      final saved = await File(img.path).copy(
-          '${dir.path}/logo_${name.hashCode}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+
+      final rawExt = img.name.contains('.') ? img.name.split('.').last : '';
+      final ext =
+          RegExp(r'^[A-Za-z0-9]{1,5}$').hasMatch(rawExt) ? rawExt : 'jpg';
+      final newFile = File(
+        '${dir.path}/logo_${name.hashCode}_${DateTime.now().millisecondsSinceEpoch}.$ext',
+      );
+      await newFile.writeAsBytes(bytes, flush: true);
 
       final prefs = await SharedPreferences.getInstance();
       // আগের লোগো থাকলে মুছে ফেলা
       final old = prefs.getString('logo_$name');
-      if (old != null && File(old).existsSync()) {
+      if (old != null && old != newFile.path && File(old).existsSync()) {
         try {
           await File(old).delete();
         } catch (_) {}
       }
-      await prefs.setString('logo_$name', saved.path);
+      await prefs.setString('logo_$name', newFile.path);
 
-      if (mounted) setState(() => _logoPaths[name] = saved.path);
+      if (mounted) setState(() => _logoPaths[name] = newFile.path);
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      final deniedPermission = e.code.toLowerCase().contains('permission') ||
+          (e.message ?? '').toLowerCase().contains('permission');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            deniedPermission
+                ? "গ্যালারি থেকে ছবি নেওয়ার অনুমতি নেই। ফোনের Settings > Apps > বিনিয়োগ উদ্যোক্তা > Permissions থেকে ফটো/মিডিয়া অনুমতি চালু করুন।"
+                : "লোগো আপলোড করা যায়নি: ${e.message ?? e.code}",
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("লোগো আপলোড করা যায়নি!")),
+          SnackBar(
+            content: Text("লোগো আপলোড করা যায়নি: $e"),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
