@@ -26,8 +26,11 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
     'সাংগঠনিক সম্পাদক',
     'কোষাধ্যক্ষ',
     'সহ-কোষাধ্যক্ষ',
-    'প্রচার ও দপ্তর সম্পাদক',
+    'প্রচার সম্পাদক',
+    'দপ্তর সম্পাদক',
     'অর্থ সম্পাদক',
+    'ক্রীড়া সম্পাদক',
+    'সাংস্কৃতিক সম্পাদক',
     'উপদেষ্টা',
     'পরিচালক',
     'কার্যকরী সদস্য',
@@ -82,18 +85,18 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
         'profilePicUrl', 'ProfilePicUrl', 'photoUrl', 'PhotoURL',
       ]);
 
-  // শুধু পদ নির্বাচনের জন্য একটি ছোট ডায়ালগ — "রোল থেকে পদ নির্ধারণ" ফ্লো-তে ব্যবহৃত হয়।
+  // পদ নির্বাচন/লেখার জন্য ডায়ালগ — "রোল থেকে পদ নির্ধারণ" ফ্লো-তে ব্যবহৃত হয়।
+  // নিচের তালিকার চিপ-গুলো শুধু সহজ-সাজেশন হিসেবে কাজ করে; অ্যাডমিন চাইলে
+  // টেক্সট বক্সে নিজের ইচ্ছামতো যেকোনো পদবি নিজ হাতে লিখেও দিতে পারবে।
   Future<String?> _pickRole() async {
-    String? selectedOption;
     final controller = TextEditingController();
 
     final value = await showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
-          final showCustomField = selectedOption == _otherOptionKey;
           return AlertDialog(
-            title: const Text('কোন পদের জন্য সদস্য বাছাই করবেন?'),
+            title: const Text('পদবি লিখুন বা তালিকা থেকে বাছাই করুন'),
             content: SizedBox(
               width: double.maxFinite,
               child: SingleChildScrollView(
@@ -101,74 +104,51 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    TextField(
+                      controller: controller,
+                      autofocus: true,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: (_) => setDialogState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'পদবি / দায়িত্ব',
+                        hintText: 'যেমন: সভাপতি, কোষাধ্যক্ষ, প্রচার সম্পাদক',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     const Text(
-                      'তালিকা থেকে একটি পদ নির্বাচন করুন:',
+                      'দ্রুত বাছাইয়ের জন্য (ঐচ্ছিক):',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: [
-                        ..._designationOptions.map((option) {
-                          final selected = selectedOption == option;
-                          return ChoiceChip(
-                            label: Text(option),
-                            selected: selected,
-                            selectedColor: _navy.withValues(alpha: 0.15),
-                            labelStyle: TextStyle(
-                              color: selected ? _navy : Colors.black87,
-                              fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w400,
-                            ),
-                            side: BorderSide(
-                              color: selected ? _navy : Colors.grey.shade400,
-                            ),
-                            onSelected: (_) {
-                              setDialogState(() {
-                                selectedOption = option;
-                              });
-                            },
-                          );
-                        }),
-                        ChoiceChip(
-                          label: const Text(_otherOptionKey),
-                          selected: selectedOption == _otherOptionKey,
-                          selectedColor: _gold.withValues(alpha: 0.2),
+                      children: _designationOptions.map((option) {
+                        final selected =
+                            controller.text.trim() == option;
+                        return ChoiceChip(
+                          label: Text(option),
+                          selected: selected,
+                          selectedColor: _navy.withValues(alpha: 0.15),
                           labelStyle: TextStyle(
-                            color: selectedOption == _otherOptionKey
-                                ? const Color(0xFF9A741E)
-                                : Colors.black87,
-                            fontWeight: selectedOption == _otherOptionKey
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+                            color: selected ? _navy : Colors.black87,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w400,
                           ),
                           side: BorderSide(
-                            color: selectedOption == _otherOptionKey
-                                ? const Color(0xFF9A741E)
-                                : Colors.grey.shade400,
+                            color: selected ? _navy : Colors.grey.shade400,
                           ),
                           onSelected: (_) {
                             setDialogState(() {
-                              selectedOption = _otherOptionKey;
+                              controller.text = option;
+                              controller.selection = TextSelection.collapsed(
+                                  offset: controller.text.length);
                             });
                           },
-                        ),
-                      ],
+                        );
+                      }).toList(),
                     ),
-                    if (showCustomField) ...[
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: controller,
-                        autofocus: true,
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: const InputDecoration(
-                          labelText: 'পদবি / দায়িত্ব লিখুন',
-                          hintText: 'যেমন: সভাপতি, কোষাধ্যক্ষ, প্রচার সম্পাদক',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -179,14 +159,9 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                 child: const Text('বাতিল'),
               ),
               FilledButton(
-                onPressed: (selectedOption == null)
+                onPressed: controller.text.trim().isEmpty
                     ? null
-                    : () {
-                        final result = selectedOption == _otherOptionKey
-                            ? controller.text.trim()
-                            : (selectedOption ?? '').trim();
-                        Navigator.pop(dialogContext, result);
-                      },
+                    : () => Navigator.pop(dialogContext, controller.text.trim()),
                 child: const Text('পরবর্তী'),
               ),
             ],
@@ -222,7 +197,16 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
 
     final docs = snapshot.docs.toList()
       ..sort((a, b) => _name(a.data()).compareTo(_name(b.data())));
-    if (docs.isEmpty || !mounted) return;
+    if (!mounted) return;
+    if (docs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('কোনো সদস্য পাওয়া যায়নি — আগে সদস্য যোগ করুন।'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     final selected = <String>{
       for (final d in docs)
@@ -739,6 +723,28 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                     ],
                   ),
                 ),
+                if (_isAdmin)
+                  Container(
+                    margin: const EdgeInsets.only(top: 14),
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _assignByRole,
+                      icon: const Icon(Icons.assignment_ind_outlined),
+                      label: const Text(
+                        'পদবি লিখে সদস্য নির্বাচন করুন',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _navy,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        elevation: 2,
+                      ),
+                    ),
+                  ),
                 if (committee.isEmpty)
                   Container(
                     margin: const EdgeInsets.only(top: 16),
@@ -749,7 +755,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                     ),
                     child: Text(
                       _isAdmin
-                          ? 'এখনো কমিটির কোনো পদ নির্ধারণ করা হয়নি। নিচের সাধারণ সদস্যদের তালিকা থেকে পদ নির্ধারণ করুন।'
+                          ? 'এখনো কমিটির কোনো পদ নির্ধারণ করা হয়নি। উপরের "পদবি লিখে সদস্য নির্বাচন করুন" বাটনে চাপ দিয়ে পদবি লিখুন এবং যেসব সদস্যকে এই পদ দেবেন তাদের নাম সিলেক্ট করুন।'
                           : 'এখনো কোনো সদস্যকে কমিটির পদ দেওয়া হয়নি।',
                       textAlign: TextAlign.center,
                       style: TextStyle(
