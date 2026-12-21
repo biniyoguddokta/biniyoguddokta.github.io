@@ -870,4 +870,15 @@ class ApiService {
       });
 
   static Future<dynamic> getLateFees() => _getData('getLateFees');
+  static Future<Map<String, dynamic>> addLateFee(Map<String, dynamic> data) =>
+      _postData('addLateFee', data);
+  static Future<Map<String, dynamic>> updateLateFee(Map<String, dynamic> data) =>
+      _postData('updateLateFee', data);
+  static Future<Map<String, dynamic>> deleteLateFee(String id) =>
+      _postData('deleteLateFee', {'id': id});
+  static Future<dynamic> getSmsCharges() => _getData('getSmsCharges');
+  static Future<Map<String, dynamic>> saveSmsCharge(Map<String, dynamic> data) =>
+      _postData('saveSmsCharge', data);
+  static Future<Map<String, dynamic>> deleteSmsCharge(String id) =>
+      _postData('deleteSmsCharge', {'id': id});
 }
