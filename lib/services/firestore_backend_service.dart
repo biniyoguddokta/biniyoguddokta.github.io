@@ -18,6 +18,7 @@ class FirestoreBackendService {
     'getMeetings': 'meetings',
     'getConstitution': 'constitution',
     'getLateFees': 'late_fees',
+    'getSmsCharges': 'sms_charges',
   };
 
   static const Map<String, String> _writeCollections = {
@@ -713,6 +714,32 @@ class FirestoreBackendService {
 
     if (uid == null) {
       throw StateError('Firebase login session পাওয়া যায়নি।');
+    }
+
+    if (action == 'addLateFee' || action == 'updateLateFee' || action == 'deleteLateFee' ||
+        action == 'saveSmsCharge' || action == 'deleteSmsCharge') {
+      if (!await _isCurrentUserAdmin()) {
+        throw StateError('শুধু অ্যাডমিন এই তথ্য পরিবর্তন করতে পারবেন।');
+      }
+      final isSms = action == 'saveSmsCharge' || action == 'deleteSmsCharge';
+      final collection = isSms ? 'sms_charges' : 'late_fees';
+      final id = (data['id'] ?? '').toString().trim();
+      if (action == 'deleteLateFee' || action == 'deleteSmsCharge') {
+        if (id.isEmpty) throw StateError('রেকর্ড ID পাওয়া যায়নি।');
+        await _db.collection(collection).doc(id).delete();
+        return {'status': 'success'};
+      }
+      final record = Map<String, dynamic>.from(data)..remove('token');
+      final recordId = id.isEmpty ? _db.collection(collection).doc().id : id;
+      record['id'] = recordId;
+      record['updatedBy'] = uid;
+      record['updatedAt'] = FieldValue.serverTimestamp();
+      if (action == 'addLateFee') {
+        record['createdBy'] = uid;
+        record['createdAt'] = FieldValue.serverTimestamp();
+      }
+      await _db.collection(collection).doc(recordId).set(record, SetOptions(merge: true));
+      return {'status': 'success', 'id': recordId};
     }
 
     if (action == 'deleteMember') {
