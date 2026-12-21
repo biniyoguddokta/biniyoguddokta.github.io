@@ -5,270 +5,170 @@ import '../services/api_service.dart';
 
 class LateFeeScreen extends StatefulWidget {
   const LateFeeScreen({super.key});
-
   @override
   State<LateFeeScreen> createState() => _LateFeeScreenState();
 }
 
 class _LateFeeScreenState extends State<LateFeeScreen> {
-  List<dynamic> lateFees = [];
-  List<dynamic> members = [];
-  bool isLoading = true;
-  String userRole = "Member";
-  
-  final _amountController = TextEditingController();
-  final _noteController = TextEditingController();
-  String? _selectedMember;
-  String _status = "Unpaid"; 
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  List<dynamic> _fees = [];
+  List<dynamic> _members = [];
+  bool _loading = true;
+  bool _saving = false;
+  bool _isAdmin = false;
+  String? _memberName;
+  String _status = 'Unpaid';
 
   @override
   void initState() {
     super.initState();
-    _loadUser();
-    _fetchData();
+    _load();
   }
 
-  void _loadUser() async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() => userRole = prefs.getString('userRole') ?? "Member");
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
   }
 
-  void _fetchData() async {
-    setState(() => isLoading = true);
-    var res = await ApiService.getTransactions();
-    var memRes = await ApiService.getAllMembers();
-    
-    if (!mounted) return;
-    if (res is List && memRes is List) {
+  Future<void> _load() async {
+    if (mounted) setState(() => _loading = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final role = (prefs.getString('userRole') ?? '').trim().toLowerCase();
+      final results = await Future.wait([ApiService.getLateFees(), ApiService.getAllMembers()]);
+      final fees = results[0] is List ? results[0] as List : <dynamic>[];
+      final members = results[1] is List ? results[1] as List : <dynamic>[];
+      if (!mounted) return;
       setState(() {
-        // 🔥 এখানে ফিল্টারিং লজিক আপডেট করা হয়েছে 🔥
-        lateFees = res.where((tx) {
-          final type = (tx['Type'] ?? '').toString().trim();
-          final note = (tx['Note'] ?? '').toString().trim();
-          // নতুন ম্যানুয়াল জরিমানা এবং আগের অটো-জেনারেট হওয়া জরিমানার রেকর্ড
-          // দেখাবে; সাধারণ মাসিক বকেয়া কখনো Late Fee হিসেবে দেখাবে না।
-          final isLateFeeType = type == 'বিলম্ব ফী' || type == 'বিলম্ব ফি' || type == 'জরিমানা';
-          return isLateFeeType && note.toLowerCase().contains('বিলম্ব');
-        }).toList().reversed.toList();
-        
-        members = memRes;
-        isLoading = false;
+        _isAdmin = role == 'admin' || role == 'administrator';
+        _fees = fees;
+        _members = members;
+        _loading = false;
       });
-    } else {
-      setState(() => isLoading = false);
+    } catch (e) {
+      if (mounted) setState(() => _loading = false);
+      _message('বিলম্ব ফির তথ্য লোড করা যায়নি: $e', error: true);
     }
   }
 
-  void _generateAutoDue() async {
-    setState(() => isLoading = true);
-    var res = await ApiService.generateAutoDue();
+  void _message(String value, {bool error = false}) {
     if (!mounted) return;
-    setState(() => isLoading = false);
-
-    if (res['status'] == "success") {
-      _fetchData();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] ?? "সফলভাবে বকেয়া তৈরি হয়েছে!"), backgroundColor: Colors.green));
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] ?? "সমস্যা"), backgroundColor: Colors.red));
-    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(value), backgroundColor: error ? Colors.red : Colors.green));
   }
 
-  void _addLateFee() async {
-    final amount = num.tryParse(_amountController.text.trim());
-    if (_selectedMember == null || amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("সদস্য এবং পরিমাণ নির্বাচন করুন"), backgroundColor: Colors.orange));
+  Future<void> _save() async {
+    final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
+    if (_memberName == null || amount == null || amount <= 0) {
+      _message('সদস্য নির্বাচন করে সঠিক পরিমাণ লিখুন।', error: true);
       return;
     }
-
-    setState(() => isLoading = true);
-    
-    var res = await ApiService.addTransaction(
-      type: 'বিলম্ব ফী',
-      amount: amount.toString(),
-      note: _noteController.text.trim().isEmpty ? 'ম্যানুয়াল বিলম্ব ফী' : 'বিলম্ব ফী: ${_noteController.text.trim()}', 
-      memberName: _selectedMember!,
-      status: _status, 
-      date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
-      paymentMethod: 'HAND CASH', 
-    );
-    
-    if (!mounted) return;
-    setState(() => isLoading = false);
-
-    if (res['status'] == "success" || res['message'] == "Success (302)") {
-      _amountController.clear();
-      _noteController.clear();
-      setState(() => _selectedMember = null);
-      _fetchData();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("বিলম্ব ফী যোগ হয়েছে!"), backgroundColor: Colors.green));
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] ?? "সমস্যা"), backgroundColor: Colors.red));
+    setState(() => _saving = true);
+    try {
+      final member = _members.firstWhere((m) => (m['Name'] ?? m['name'] ?? '').toString() == _memberName);
+      final result = await ApiService.addLateFee({
+        'memberName': _memberName,
+        'memberPhone': (member['Phone'] ?? member['phone'] ?? '').toString(),
+        'amount': amount,
+        'note': _note.text.trim(),
+        'status': _status,
+        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+      });
+      if (result['status'] != 'success') throw StateError(result['message']?.toString() ?? 'সংরক্ষণ হয়নি');
+      _amount.clear();
+      _note.clear();
+      setState(() => _memberName = null);
+      await _load();
+      _message('বিলম্ব ফি সংরক্ষণ হয়েছে।');
+    } catch (e) {
+      _message('সংরক্ষণ করা যায়নি: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  // 🔥 পপ-আপ দেখানোর ফাংশন
-  void _showConfirmPaymentDialog(String rowIndex, String memberName, String amount) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("নিশ্চিত করুন", style: TextStyle(fontWeight: FontWeight.bold)),
-        content: Text("আপনি কি $memberName এর $amount টাকা পেয়েছেন?"),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context), 
-            child: const Text("বাতিল", style: TextStyle(color: Colors.grey))
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF142F52)),
-            onPressed: () {
-              Navigator.pop(context); // পপ-আপ বন্ধ করবে
-              _processPayment(rowIndex); // পেমেন্ট প্রসেস করবে
-            },
-            child: const Text("কনফার্ম করুন", style: TextStyle(color: Colors.white)),
-          )
-        ],
-      ),
-    );
+  Future<void> _changeStatus(Map fee) async {
+    final id = (fee['id'] ?? fee['_docId'] ?? '').toString();
+    if (id.isEmpty) return _message('রেকর্ড ID পাওয়া যায়নি।', error: true);
+    final next = (fee['status'] ?? 'Unpaid') == 'Paid' ? 'Unpaid' : 'Paid';
+    try {
+      final result = await ApiService.updateLateFee({'id': id, 'status': next});
+      if (result['status'] != 'success') throw StateError(result['message']?.toString() ?? 'আপডেট হয়নি');
+      await _load();
+    } catch (e) { _message('স্ট্যাটাস পরিবর্তন হয়নি: $e', error: true); }
   }
 
-  // 🔥 আসল পেমেন্ট প্রসেস (API কল)
-  void _processPayment(String rowIndex) async {
-    if (!mounted) return;
-    setState(() => isLoading = true);
-    var res = await ApiService.updateTransactionStatus(rowIndex: rowIndex, status: 'Paid');
-    if (!mounted) return;
-
-    if (res['status'] == 'success' || res['message'] == 'Updated' || (res['message'] ?? '').toString().contains("302")) {
-      _fetchData(); // ডেটা রিফ্রেশ করবে
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("সফলভাবে পরিশোধ হয়েছে!"), backgroundColor: Colors.green));
-    } else {
-      setState(() => isLoading = false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("পরিশোধ করতে সমস্যা হয়েছে!"), backgroundColor: Colors.red));
-    }
+  Future<void> _delete(Map fee) async {
+    final id = (fee['id'] ?? fee['_docId'] ?? '').toString();
+    if (id.isEmpty) return;
+    final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('বিলম্ব ফি মুছবেন?'), content: const Text('এই হিস্ট্রি স্থায়ীভাবে মুছে যাবে।'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('বাতিল')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('মুছুন'))]));
+    if (yes != true) return;
+    try {
+      final result = await ApiService.deleteLateFee(id);
+      if (result['status'] != 'success') throw StateError(result['message']?.toString() ?? 'মুছা যায়নি');
+      await _load();
+    } catch (e) { _message('মুছতে সমস্যা: $e', error: true); }
   }
 
   @override
   Widget build(BuildContext context) {
+    const navy = Color(0xFF142F52);
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
-      appBar: AppBar(
-        title: const Text("বিলম্ব ফী"), 
-        backgroundColor: const Color(0xFF142F52), 
-        foregroundColor: Colors.white,
-        actions: [
-          if (userRole == 'Admin')
-            IconButton(
-              tooltip: "শুধু মাসিক বকেয়া তৈরি করুন (জরিমানা নয়)",
-              icon: const Icon(Icons.autorenew),
-              onPressed: _generateAutoDue,
-            )
-        ],
-      ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                if (userRole == 'Admin')
-                  Container(
-                    padding: const EdgeInsets.all(15),
-                    color: Colors.white,
-                    child: Column(
-                      children: [
-                        DropdownButtonFormField<String>(
-                          decoration: InputDecoration(labelText: "সদস্য নির্বাচন করুন", border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                          value: _selectedMember,
-                          items: members.map((m) => DropdownMenuItem(value: m['Name'].toString(), child: Text(m['Name'].toString()))).toList(),
-                          onChanged: (val) => setState(() => _selectedMember = val),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(controller: _amountController, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: "পরিমাণ (৳)", border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-                        const SizedBox(height: 10),
-                        TextField(controller: _noteController, decoration: InputDecoration(labelText: "কারণ / নোট", border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<String>(
-                          value: _status,
-                          decoration: InputDecoration(labelText: "স্ট্যাটাস (Paid/Unpaid)", border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                          items: const [
-                            DropdownMenuItem(value: "Paid", child: Text("পরিশোধিত (Paid)")),
-                            DropdownMenuItem(value: "Unpaid", child: Text("বাকি (Unpaid)")),
-                          ],
-                          onChanged: (val) => setState(() => _status = val!),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF142F52)),
-                            onPressed: _addLateFee,
-                            child: const Text("যোগ করুন", style: TextStyle(color: Colors.white)),
-                          ),
-                        )
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: lateFees.isEmpty
-                      ? const Center(child: Text("কোনো বিলম্ব ফী নেই"))
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(15),
-                          itemCount: lateFees.length,
-                          itemBuilder: (context, index) {
-                            var fee = lateFees[index];
-                            bool isPaid = fee['Status'] == 'Paid';
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: ListTile(
-                                leading: Icon(Icons.warning, color: isPaid ? Colors.green : Colors.red),
-                                title: Text(fee['MemberName'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text(fee['Note'].toString()),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                      children: [
-                                        Text("৳ ${fee['Amount']}", style: TextStyle(color: isPaid ? Colors.green : Colors.red, fontWeight: FontWeight.bold)),
-                                        if (isPaid) ...[
-                                          const Text("Paid", style: TextStyle(fontSize: 10, color: Colors.green)),
-                                          Text(fee['Date'].toString().split(' ')[0], style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                                        ] else ...[
-                                          const Text("Unpaid", style: TextStyle(fontSize: 10, color: Colors.red)),
-                                        ]
-                                      ],
-                                    ),
-                                    // 🔥 এখানে পপ-আপ কল করা হলো
-                                    if (!isPaid && userRole == 'Admin') ...[
-                                      const SizedBox(width: 10),
-                                      ElevatedButton(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.green,
-                                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                                        ),
-                                        onPressed: () => _showConfirmPaymentDialog(
-                                          fee['RowIndex'].toString(), 
-                                          fee['MemberName'].toString(), 
-                                          fee['Amount'].toString()
-                                        ),
-                                        child: const Text("পরিশোধ", style: TextStyle(color: Colors.white, fontSize: 12)),
-                                      )
-                                    ]
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                )
-              ],
-            ),
+      appBar: AppBar(title: const Text('বিলম্ব ফি'), backgroundColor: navy, foregroundColor: Colors.white,
+        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      body: _loading ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        if (_isAdmin) Container(
+          color: Colors.white, padding: const EdgeInsets.all(14), child: Column(children: [
+            DropdownButtonFormField<String>(value: _memberName, isExpanded: true,
+              decoration: const InputDecoration(labelText: 'সদস্য নির্বাচন করুন', border: OutlineInputBorder()),
+              items: _members.map((m) { final name = (m['Name'] ?? m['name'] ?? '').toString();
+                return DropdownMenuItem(value: name, child: Text(name)); }).where((e) => e.value?.isNotEmpty == true).toList(),
+              onChanged: (v) => setState(() => _memberName = v)),
+            const SizedBox(height: 9),
+            TextField(controller: _amount, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'বিলম্ব ফি (৳)', border: OutlineInputBorder())),
+            const SizedBox(height: 9),
+            TextField(controller: _note, decoration: const InputDecoration(labelText: 'কারণ / নোট', border: OutlineInputBorder())),
+            const SizedBox(height: 9),
+            DropdownButtonFormField<String>(value: _status, decoration: const InputDecoration(labelText: 'পরিশোধের অবস্থা', border: OutlineInputBorder()),
+              items: const [DropdownMenuItem(value: 'Unpaid', child: Text('বাকি')), DropdownMenuItem(value: 'Paid', child: Text('পরিশোধিত'))],
+              onChanged: (v) => setState(() => _status = v ?? 'Unpaid')),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: navy, foregroundColor: Colors.white),
+              onPressed: _saving ? null : _save, icon: const Icon(Icons.add), label: Text(_saving ? 'সংরক্ষণ হচ্ছে...' : 'বিলম্ব ফি যোগ করুন'))),
+          ])),
+        Expanded(child: _fees.isEmpty ? const Center(child: Text('কোনো বিলম্ব ফি হিস্ট্রি নেই')) : ListView.separated(
+          padding: const EdgeInsets.all(12), itemCount: _fees.length, separatorBuilder: (_, __) => const SizedBox(height: 7),
+          itemBuilder: (context, index) {
+            final fee = Map<String, dynamic>.from(_fees[index] as Map);
+            final paid = (fee['status'] ?? fee['Status'] ?? 'Unpaid').toString() == 'Paid';
+            final name = (fee['memberName'] ?? fee['MemberName'] ?? 'সদস্য').toString();
+            final amount = (fee['amount'] ?? fee['Amount'] ?? 0).toString();
+            final date = (fee['date'] ?? fee['Date'] ?? '').toString();
+            return Card(child: ListTile(
+              leading: CircleAvatar(backgroundColor: (paid ? Colors.green : Colors.orange).withOpacity(.12), child: Icon(Icons.receipt_long, color: paid ? Colors.green : Colors.orange)),
+              title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${fee['note'] ?? fee['Note'] ?? 'বিলম্ব ফি'}\n$date'),
+              isThreeLine: true,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text('৳ $amount', style: const TextStyle(fontWeight: FontWeight.bold, color: navy)),
+                  Text(paid ? 'পরিশোধিত' : 'বাকি', style: TextStyle(fontSize: 11, color: paid ? Colors.green : Colors.orange)),
+                ]),
+                if (_isAdmin) PopupMenuButton<String>(onSelected: (v) { if (v == 'status') _changeStatus(fee); if (v == 'delete') _delete(fee); },
+                  itemBuilder: (_) => [PopupMenuItem(value: 'status', child: Text(paid ? 'বাকি করুন' : 'পরিশোধিত করুন')), const PopupMenuItem(value: 'delete', child: Text('ডিলিট'))]),
+              ]),
+            ));
+          })),
+      ]),
     );
   }
 }
