@@ -866,6 +866,7 @@ class _MoreScreenState extends State<MoreScreen> {
                       final bytes = await PdfDocumentService.buildBytes(
                         title: title,
                         rows: table,
+                        premiumStatement: true,
                       );
                       if (dialogContext.mounted) {
                         Navigator.pop(dialogContext);
@@ -968,6 +969,7 @@ class _MoreScreenState extends State<MoreScreen> {
       final pdfBytes = await PdfDocumentService.buildBytes(
         title: title,
         rows: table,
+        premiumStatement: true,
       );
 
       // PDF → PNG raster (প্রতি পৃষ্ঠা আলাদা ফাইল)
