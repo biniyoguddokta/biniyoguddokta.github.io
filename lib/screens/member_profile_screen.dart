@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/pdf_document_service.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 const Color kNavyBg = Color(0xFF0A1628);
 const Color kNavyCard = Color(0xFF132A4C);
@@ -1135,23 +1137,68 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           'সময়কাল: $periodLabel | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}';
 
       if (period['format'] == 'png') {
-        await PdfDocumentService.exportLongPng(
-          type: type,
-          title: title,
-          rows: rows,
-          note: note,
-          premiumStatement: true,
-        );
+        try {
+          await PdfDocumentService.exportLongPng(
+            type: type,
+            title: title,
+            rows: rows,
+            note: note,
+            premiumStatement: true,
+          );
+        } catch (e) {
+          // PNG fail হলে PDF bytes থেকে raster/share
+          final bytes = await PdfDocumentService.buildBytes(
+            title: title,
+            rows: rows,
+            note: note,
+          );
+          final pages = await Printing.raster(bytes, dpi: 120).toList();
+          if (pages.isEmpty) rethrow;
+          final files = <XFile>[];
+          for (var i = 0; i < pages.length; i++) {
+            final png = await pages[i].toPng();
+            files.add(
+              XFile.fromData(
+                png,
+                mimeType: 'image/png',
+                name:
+                    'statement_${DateTime.now().millisecondsSinceEpoch}_$i.png',
+              ),
+            );
+          }
+          await Share.shareXFiles(files, text: title);
+        }
       } else {
-        final doc = await PdfDocumentService.create(
-          type: type,
+        // ওয়েব/মোবাইল: bytes দিয়ে sharePdf (preview/File path নির্ভর নয়)
+        final bytes = await PdfDocumentService.buildBytes(
           title: title,
           rows: rows,
           note: note,
-          premiumStatement: true,
         );
+        try {
+          await Printing.sharePdf(
+            bytes: bytes,
+            filename:
+                '${type}_${DateTime.now().millisecondsSinceEpoch}.pdf',
+          );
+        } catch (_) {
+          final doc = await PdfDocumentService.create(
+            type: type,
+            title: title,
+            rows: rows,
+            note: note,
+            premiumStatement: true,
+          );
+          await PdfDocumentService.share(doc);
+        }
+      }
 
-        await PdfDocumentService.preview(doc);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('স্টেটমেন্ট তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।'),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
