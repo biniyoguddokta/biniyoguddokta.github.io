@@ -1617,7 +1617,7 @@ class HomeContentState extends State<HomeContent> {
               onTapSavings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TransactionListScreen(type: 'জমা', userRole: userRole))),
               onTapInvestment: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvestmentScreen(userRole: userRole))),
               onTapCollection: () => showCollectionSheet(context, items: _collectionItems),
-              onTapRemaining: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BankScreen(remainingDeposit: cashInHand))),
+              onTapRemaining: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BankScreen())),
             ),
 
             // সাম্প্রতিক বিনিয়োগ
@@ -1965,7 +1965,7 @@ class HomeContentState extends State<HomeContent> {
                     isDark: isDark,
                     onTap: () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => BankScreen(remainingDeposit: cashInHand)),
+                      MaterialPageRoute(builder: (_) => const BankScreen()),
                     ),
                   ),
 
@@ -2636,24 +2636,21 @@ class HomeContentState extends State<HomeContent> {
         Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
-            color: color.withOpacity(.09),
-            shape: BoxShape.circle,
-            border: Border.all(color: color.withOpacity(.18)),
+            color: color.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(15),
           ),
-          child: Icon(icon, color: color, size: 24),
+          child: Icon(
+            icon,
+            color: color,
+            size: 30,
+          ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? Colors.white
-                : const Color(0xFF263247),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
           ),
         ),
       ],
@@ -2670,36 +2667,53 @@ class HomeContentState extends State<HomeContent> {
   ) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        height: 80,
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF20283A) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withOpacity(.16)),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(.06),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          color: isDark ? Colors.grey[800] : Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: Colors.grey.shade200,
+          ),
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 25),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                color: color,
+              ),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w800,
-                          color: isDark ? Colors.white : const Color(0xFF263247))),
-                  const SizedBox(height: 4),
-                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10,
-                          color: isDark ? Colors.white60 : Colors.black54)),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Colors.grey,
+                      fontSize: 10,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
@@ -2710,72 +2724,249 @@ class HomeContentState extends State<HomeContent> {
   }
 }
 
-class CollectionItem {
-  final String title;
-  final double amount;
-  final IconData icon;
-  final Color color;
-  final Color tint;
-  final VoidCallback onTap;
 
-  const CollectionItem({
-    required this.title,
-    required this.amount,
-    required this.icon,
-    required this.color,
-    required this.tint,
-    required this.onTap,
-  });
+// ==================== HOME ACTION BUTTON DESIGN ====================
+
+/// ============================================================
+/// হোম স্ক্রিনের ৪টি অ্যাকশন বাটন: জমা, খরচ, আয়, বিনিয়োগ
+/// ============================================================
+/// ডিজাইন স্পেক (অন্য এআই বা ডেভেলপারের জন্য):
+///
+/// - ৪টি বাটন এক সারিতে, সমান চওড়া, মাঝে ৮px ফাঁক।
+/// - প্রতিটি বাটন সলিড এক রঙের (গ্র্যাডিয়েন্ট নেই)।
+/// - গোল কোণ: 18, ন্যূনতম উচ্চতা: 88।
+/// - ওপরে একটি ৩৬×৩৬ গোল আইকন বৃত্ত: সাদা ২০% স্বচ্ছতা, ভেতরে ২০px আইকন।
+/// - নিচে লেবেল: ১৩px, মাঝারি বোল্ড (w500), সাদা।
+/// - ঐচ্ছিক পরিমাণ (amount) লেবেলের নিচে, ১২px, সাদা ৯০%।
+/// - ট্যাপ করলে ভেতরের ইন্টারফেসে যাবে (onTap)। ট্যাপে রিপল ইফেক্ট থাকবে।
+/// - বিনিয়োগ বাটন নেভি রঙের; তার আইকন ও পরিমাণ সোনালি (#E2B65A),
+///   আইকন বৃত্ত সোনালি ২৫% স্বচ্ছতা।
+///
+/// রং:
+///   জমা      #12805C
+///   খরচ      #C23B4A
+///   আয়      #0E7C86
+///   বিনিয়োগ #0B1F4A  (সোনালি অ্যাকসেন্ট #E2B65A)
+///
+/// ব্যবহার:
+/// HomeActionButtons(
+///   onDeposit: () {},
+///   onExpense: () {},
+///   onIncome: () {},
+///   onInvestment: () {},
+///   depositAmount: '৳ 1,20,000',   // ঐচ্ছিক
+///   expenseAmount: '৳ 35,500',
+///   incomeAmount: '৳ 18,200',
+///   investmentAmount: '৳ 50,000',
+/// )
+
+class ActionColors {
+  static const Color deposit = Color(0xFF12805C);
+  static const Color expense = Color(0xFFC23B4A);
+  static const Color income = Color(0xFF0E7C86);
+  static const Color investment = Color(0xFF0B1F4A);
+  static const Color gold = Color(0xFFE2B65A);
 }
 
-void showCollectionSheet(
-  BuildContext context, {
-  required List<CollectionItem> items,
-}) {
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheetContext) {
-      final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
-      return SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF171D2B) : Colors.white,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 38, height: 4,
-                  decoration: BoxDecoration(color: Colors.grey.shade400,
-                      borderRadius: BorderRadius.circular(5))),
-              const SizedBox(height: 14),
-              Text('আদায়ের বিবরণ', style: TextStyle(fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? Colors.white : const Color(0xFF17233B))),
-              const SizedBox(height: 10),
-              ...items.map((item) => ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                leading: CircleAvatar(backgroundColor: item.tint,
-                    child: Icon(item.icon, color: item.color)),
-                title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('৳ ${NumberFormat('#,##0.##').format(item.amount)}'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  item.onTap();
-                },
-              )),
-            ],
+class HomeActionButtons extends StatelessWidget {
+  final VoidCallback? onDeposit;
+  final VoidCallback? onExpense;
+  final VoidCallback? onIncome;
+  final VoidCallback? onInvestment;
+  final String? depositAmount;
+  final String? expenseAmount;
+  final String? incomeAmount;
+  final String? investmentAmount;
+
+  const HomeActionButtons({
+    super.key,
+    this.onDeposit,
+    this.onExpense,
+    this.onIncome,
+    this.onInvestment,
+    this.depositAmount,
+    this.expenseAmount,
+    this.incomeAmount,
+    this.investmentAmount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _ActionButton(
+            label: 'জমা',
+            icon: Icons.payments_outlined,
+            color: ActionColors.deposit,
+            amount: depositAmount,
+            onTap: onDeposit,
           ),
         ),
-      );
-    },
-  );
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'খরচ',
+            icon: Icons.shopping_bag_outlined,
+            color: ActionColors.expense,
+            amount: expenseAmount,
+            onTap: onExpense,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'আয়',
+            icon: Icons.savings_outlined,
+            color: ActionColors.income,
+            amount: incomeAmount,
+            onTap: onIncome,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'বিনিয়োগ',
+            icon: Icons.trending_up_rounded,
+            color: ActionColors.investment,
+            accent: ActionColors.gold, // শুধু বিনিয়োগে সোনালি
+            amount: investmentAmount,
+            onTap: onInvestment,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color? accent; // দিলে আইকন ও পরিমাণ এই রঙে হবে
+  final String? amount;
+  final VoidCallback? onTap;
+
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.color,
+    this.accent,
+    this.amount,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color iconColor = accent ?? Colors.white;
+    final Color circleColor = accent != null
+        ? accent!.withOpacity(0.25)
+        : Colors.white.withOpacity(0.2);
+    final Color amountColor =
+        accent ?? Colors.white.withOpacity(0.9);
+
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 88),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: circleColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 20, color: iconColor),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
+                ),
+                if (amount != null) ...[
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      amount!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: amountColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ==================== RECENT INVESTMENTS SLIDER DESIGN ====================
+
+/// ------------------------------------------------------------
+/// সাম্প্রতিক বিনিয়োগ – প্রিমিয়াম স্লাইডার
+/// ------------------------------------------------------------
+/// ব্যবহার:
+///
+/// RecentInvestmentsSlider(
+///   items: [
+///     RecentInvestment(
+///       title: 'প্রজেক্টর',
+///       personName: 'মোঃ সুজা উল করিম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 10,000',
+///       statusLabel: 'চলমান',
+///     ),
+///     RecentInvestment(
+///       title: 'ইজিবাইক ব্যাটারি (KGF-150 MPR)',
+///       personName: 'মোঃ জবাইদুল ইসলাম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 40,000',
+///       statusLabel: 'চলমান',
+///     ),
+///   ],
+///   onSeeAll: () {},
+/// )
+///
+/// ফন্ট: আপনার অ্যাপের থিমের ফন্টই ব্যবহার হবে। আমার ডিজাইনে
+/// Hind Siliguri ছিল; চাইলে থিমে সেটি সেট করে নিন।
+
+// ---------------------------- রং ----------------------------
+class InvColors {
+  static const Color navy = Color(0xFF0B1F4A); // কার্ড
+  static const Color gold = Color(0xFFE2B65A); // টাকা, আইকন বর্ডার, সক্রিয় ডট
+  static const Color goldDark = Color(0xFF8A6A1F); // "সব দেখুন"
+  static const Color mint = Color(0xFF5EE0AA); // চলমান
+  static const Color background = Color(0xFFF6F8FC); // পটভূমি
+  static const Color subtitle = Color(0xFF5B6577); // হেডার সাবটাইটেল
+  static const Color cardSubtext = Color(0xFFB7C3DD); // কার্ডের ছোট লেখা
+  static const Color dotInactive = Color(0xFFC5CCDB);
+  static const Color progressTrack = Color(0xFFDDE2EE);
+}
+
+// --------------------------- মডেল ---------------------------
 class RecentInvestment {
   final String title;
   final String personName;
@@ -2788,220 +2979,440 @@ class RecentInvestment {
     required this.personName,
     required this.typeLabel,
     required this.amount,
-    required this.statusLabel,
+    this.statusLabel = 'চলমান',
   });
 }
 
-class RecentInvestmentsSlider extends StatelessWidget {
+// -------------------------- সেকশন --------------------------
+class RecentInvestmentsSlider extends StatefulWidget {
   final List<RecentInvestment> items;
-  final VoidCallback onSeeAll;
+  final VoidCallback? onSeeAll;
+  final Duration autoSlideDuration;
 
   const RecentInvestmentsSlider({
     super.key,
     required this.items,
-    required this.onSeeAll,
+    this.onSeeAll,
+    this.autoSlideDuration = const Duration(seconds: 10),
   });
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
-            const Expanded(child: Text('সাম্প্রতিক বিনিয়োগ',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-            TextButton(onPressed: onSeeAll, child: const Text('সব দেখুন')),
-          ]),
-        ),
-        SizedBox(
-          height: 142,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 15),
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return Container(
-                width: 245,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF20283A) : const Color(0xFFF6F8FC),
-                  borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: const Color(0xFF142F52).withOpacity(.10)),
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 5),
-                  Text('${item.personName} • ${item.typeLabel}', maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                  const Spacer(),
-                  Row(children: [
-                    Expanded(child: Text(item.amount,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
-                    Text(item.statusLabel, style: const TextStyle(fontSize: 10,
-                        color: Color(0xFF16805B), fontWeight: FontWeight.w700)),
-                  ]),
-                ]),
-              );
-            },
-          ),
-        ),
-      ],
+  State<RecentInvestmentsSlider> createState() =>
+      _RecentInvestmentsSliderState();
+}
+
+class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
+    with SingleTickerProviderStateMixin {
+  late final PageController _pageController;
+  late final AnimationController _timer;
+  int _current = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.82);
+    _timer = AnimationController(vsync: this, duration: widget.autoSlideDuration)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) _goNext();
+      });
+    if (widget.items.length > 1) _timer.forward();
+  }
+
+  void _goNext() {
+    if (!mounted || widget.items.length < 2) return;
+    final next = (_current + 1) % widget.items.length;
+    // ডান থেকে বামে স্লাইড হবে; শেষ কার্ডের পর আবার প্রথমটিতে ফিরবে।
+    _pageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOutCubic,
     );
   }
+
+  void _onPageChanged(int index) {
+    setState(() => _current = index);
+    // অটো বা হাতে স্লাইড, যেটাই হোক, টাইমার আবার ১০ সেকেন্ড থেকে শুরু।
+    if (widget.items.length > 1) _timer.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _timer.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      decoration: BoxDecoration(
+        color: InvColors.background,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ---------------- হেডার ----------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: InvColors.navy,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.trending_up_rounded,
+                      color: InvColors.gold, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'সাম্প্রতিক বিনিয়োগ',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: InvColors.navy,
+                          height: 1.3,
+                        ),
+                      ),
+                      Text(
+                        'সর্বশেষ যুক্ত হওয়া প্রজেক্ট',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: InvColors.subtitle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: widget.onSeeAll,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                    child: Text(
+                      'সব দেখুন',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: InvColors.goldDark,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // ---------------- স্লাইডার ----------------
+          SizedBox(
+            height: 196, // শ্যাডোর জায়গাসহ
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: false,
+              clipBehavior: Clip.none,
+              onPageChanged: _onPageChanged,
+              itemCount: widget.items.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: index == 0 ? 20 : 0,
+                    right: 14,
+                    bottom: 12,
+                  ),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: index == _current ? 1.0 : 0.75,
+                    child: _InvestmentCard(item: widget.items[index]),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // ------------- ডট + প্রগ্রেস বার -------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                ...List.generate(widget.items.length, (i) {
+                  final active = i == _current;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.only(right: 12),
+                    width: active ? 26 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: active ? InvColors.gold : InvColors.dotInactive,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  );
+                }),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: AnimatedBuilder(
+                      animation: _timer,
+                      builder: (context, _) => LinearProgressIndicator(
+                        value: widget.items.length > 1 ? _timer.value : 0,
+                        minHeight: 4,
+                        backgroundColor: InvColors.progressTrack,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            InvColors.navy),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+}
+
+// ---------------------------- কার্ড ----------------------------
+class _InvestmentCard extends StatelessWidget {
+  final RecentInvestment item;
+
+  const _InvestmentCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: InvColors.navy,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: InvColors.navy.withOpacity(0.28),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: InvColors.gold, width: 1.5),
+                ),
+                child: const Icon(Icons.shopping_bag_outlined,
+                    color: InvColors.gold, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.3,
+                      ),
+                    ),
+                    Text(
+                      item.personName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: InvColors.cardSubtext,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(height: 1, color: InvColors.gold.withOpacity(0.35)),
+          const SizedBox(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.typeLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: InvColors.cardSubtext,
+                    ),
+                  ),
+                  Text(
+                    item.amount,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      color: InvColors.gold,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2ECC8C).withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  item.statusLabel,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: InvColors.mint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class SummaryColors {
+  static const Color gradientStart = Color(0xFF0F2A4A);
+  static const Color gradientMid = Color(0xFF1F4E8C);
+  static const Color gradientEnd = Color(0xFF2E6FBE);
+  static const Color savingsIcon = Color(0xFFC9B8FF);
+  static const Color collectionIcon = Color(0xFF8FD3FF);
+  static const Color investmentIcon = Color(0xFF9FE8C2);
+  static const Color remainingIcon = Color(0xFFFFD36A);
 }
 
 class HomeSummaryCard extends StatelessWidget {
-  final double totalSavings;
-  final double totalInvestment;
-  final double totalCollection;
-  final double remainingDeposit;
-  final VoidCallback onTapSavings;
-  final VoidCallback onTapInvestment;
-  final VoidCallback onTapCollection;
-  final VoidCallback onTapRemaining;
-
-  const HomeSummaryCard({
-    super.key,
-    required this.totalSavings,
-    required this.totalInvestment,
-    required this.totalCollection,
-    required this.remainingDeposit,
-    required this.onTapSavings,
-    required this.onTapInvestment,
-    required this.onTapCollection,
-    required this.onTapRemaining,
-  });
-
+  final double totalSavings, totalCollection, totalInvestment, remainingDeposit;
+  final VoidCallback? onTapSavings, onTapCollection, onTapInvestment, onTapRemaining;
+  const HomeSummaryCard({super.key, required this.totalSavings, required this.totalCollection, required this.totalInvestment, required this.remainingDeposit, this.onTapSavings, this.onTapCollection, this.onTapInvestment, this.onTapRemaining});
+  String _fmt(double value) => '৳ ${NumberFormat('#,##0').format(value)}';
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final entries = <({String title, double amount, IconData icon, Color color, VoidCallback tap})>[
-      (title: 'মোট সঞ্চয়', amount: totalSavings, icon: Icons.savings_rounded, color: const Color(0xFF159B61), tap: onTapSavings),
-      (title: 'মোট বিনিয়োগ', amount: totalInvestment, icon: Icons.trending_up_rounded, color: const Color(0xFF1769AA), tap: onTapInvestment),
-      (title: 'মোট আদায়', amount: totalCollection, icon: Icons.payments_rounded, color: const Color(0xFF6845B5), tap: onTapCollection),
-      (title: 'অবশিষ্ট জমা', amount: remainingDeposit, icon: Icons.account_balance_wallet_rounded, color: const Color(0xFFB87918), tap: onTapRemaining),
-    ];
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2636) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF142F52).withOpacity(.10)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(.035), blurRadius: 12, offset: const Offset(0, 4))],
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [SummaryColors.gradientStart, SummaryColors.gradientMid, SummaryColors.gradientEnd]),
+      borderRadius: BorderRadius.circular(25),
+      boxShadow: [BoxShadow(color: SummaryColors.gradientStart.withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(25),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.account_balance_wallet_rounded, iconColor: SummaryColors.savingsIcon, label: 'মোট সঞ্চয়', amount: _fmt(totalSavings), onTap: onTapSavings)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.paid_rounded, iconColor: SummaryColors.collectionIcon, label: 'মোট আদায়', amount: _fmt(totalCollection), onTap: onTapCollection)),
+          ])),
+          Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 2), color: Colors.white.withOpacity(.18)),
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.trending_up_rounded, iconColor: SummaryColors.investmentIcon, label: 'মোট বিনিয়োগ', amount: _fmt(totalInvestment), onTap: onTapInvestment)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.savings_rounded, iconColor: SummaryColors.remainingIcon, label: 'অবশিষ্ট জমা', amount: _fmt(remainingDeposit), onTap: onTapRemaining)),
+          ])),
+        ])),
       ),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: entries.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, childAspectRatio: 2.45,
-            crossAxisSpacing: 9, mainAxisSpacing: 9),
-        itemBuilder: (context, index) {
-          final e = entries[index];
-          return InkWell(
-            onTap: e.tap,
-            borderRadius: BorderRadius.circular(13),
-            child: Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: e.color.withOpacity(isDark ? .15 : .07),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Row(children: [
-                Icon(e.icon, color: e.color, size: 22),
-                const SizedBox(width: 7),
-                Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10, color: isDark ? Colors.white70 : Colors.black54)),
-                  const SizedBox(height: 3),
-                  FittedBox(alignment: Alignment.centerLeft, fit: BoxFit.scaleDown,
-                      child: Text('৳ ${NumberFormat('#,##0.##').format(e.amount)}',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
-                              color: isDark ? Colors.white : const Color(0xFF17233B)))),
-                ])),
-              ]),
-            ),
-          );
-        },
-      ),
-    );
-  }
+    ),
+  );
 }
 
-class HomeActionButtons extends StatelessWidget {
-  final VoidCallback onDeposit;
-  final VoidCallback onExpense;
-  final VoidCallback onIncome;
-  final VoidCallback onInvestment;
-  final String depositAmount;
-  final String expenseAmount;
-  final String incomeAmount;
-  final String investmentAmount;
+class _SummaryDivider extends StatelessWidget {
+  const _SummaryDivider();
+  @override
+  Widget build(BuildContext context) => Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 10), color: Colors.white.withOpacity(.14));
+}
 
-  const HomeActionButtons({
-    super.key,
-    required this.onDeposit,
-    required this.onExpense,
-    required this.onIncome,
-    required this.onInvestment,
-    required this.depositAmount,
-    required this.expenseAmount,
-    required this.incomeAmount,
-    required this.investmentAmount,
-  });
+class _SummaryCell extends StatelessWidget {
+  final IconData icon; final Color iconColor; final String label, amount; final VoidCallback? onTap;
+  const _SummaryCell({required this.icon, required this.iconColor, required this.label, required this.amount, this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap, borderRadius: BorderRadius.circular(14),
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, color: iconColor, size: 15), const SizedBox(width: 5), Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11)))]),
+      const SizedBox(height: 4),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(amount, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700))),
+    ])),
+  );
+}
 
+class CollectionItem {
+  final String title; final double amount; final IconData icon; final Color color, tint; final VoidCallback? onTap;
+  const CollectionItem({required this.title, required this.amount, required this.icon, required this.color, required this.tint, this.onTap});
+}
+
+Future<void> showCollectionSheet(BuildContext context, {required List<CollectionItem> items}) => showModalBottomSheet<void>(
+  context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+  builder: (_) => _CollectionSheet(items: items),
+);
+
+class _CollectionSheet extends StatelessWidget {
+  final List<CollectionItem> items;
+  const _CollectionSheet({required this.items});
+  static const navy = Color(0xFF0B1F4A), muted = Color(0xFF65718A), bg = Color(0xFFF5F7FC), border = Color(0xFFE3E8F1);
+  String _money(double v) => '৳ ${NumberFormat('#,##0').format(v)}';
   @override
   Widget build(BuildContext context) {
-    final actions = <({String title, IconData icon, Color color, String amount, VoidCallback tap})>[
-      (title: 'জমা', icon: Icons.add_circle_outline_rounded, color: const Color(0xFF159B61), amount: depositAmount, tap: onDeposit),
-      (title: 'খরচ', icon: Icons.remove_circle_outline_rounded, color: const Color(0xFFE64B62), amount: expenseAmount, tap: onExpense),
-      (title: 'আয়', icon: Icons.payments_outlined, color: const Color(0xFF1769AA), amount: incomeAmount, tap: onIncome),
-      (title: 'বিনিয়োগ', icon: Icons.trending_up_rounded, color: const Color(0xFF6845B5), amount: investmentAmount, tap: onInvestment),
-    ];
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: actions.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2, childAspectRatio: 2.5,
-          crossAxisSpacing: 9, mainAxisSpacing: 9),
-      itemBuilder: (context, index) {
-        final a = actions[index];
-        return Material(
-          color: a.color,
-          borderRadius: BorderRadius.circular(15),
-          child: InkWell(
-            onTap: a.tap,
-            borderRadius: BorderRadius.circular(15),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: Row(children: [
-                Icon(a.icon, color: Colors.white, size: 23),
-                const SizedBox(width: 8),
-                Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(a.title, style: const TextStyle(color: Colors.white,
-                      fontWeight: FontWeight.w800, fontSize: 12)),
-                  const SizedBox(height: 3),
-                  FittedBox(alignment: Alignment.centerLeft,
-                      child: Text(a.amount, style: const TextStyle(
-                          color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600))),
-                ])),
-              ]),
-            ),
-          ),
-        );
-      },
+    final total = items.fold<double>(0, (sum, item) => sum + item.amount);
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .86),
+      decoration: const BoxDecoration(color: bg, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      padding: EdgeInsets.fromLTRB(16, 9, 16, 18 + MediaQuery.of(context).padding.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0xFFC7CFDD), borderRadius: BorderRadius.circular(5)))),
+        const SizedBox(height: 16),
+        Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('মোট আদায়', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: navy)), SizedBox(height: 3), Text('মডিউল অনুযায়ী আদায়ের বিবরণ', style: TextStyle(fontSize: 12, color: muted))])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('সর্বমোট', style: TextStyle(fontSize: 11, color: muted)), Text(_money(total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1F4E8C)))])
+        ]),
+        const SizedBox(height: 16),
+        Flexible(child: ListView.separated(shrinkWrap: true, itemCount: items.length, separatorBuilder: (_, __) => const SizedBox(height: 9), itemBuilder: (context, index) {
+          final item = items[index];
+          return Material(color: Colors.white, borderRadius: BorderRadius.circular(17), child: InkWell(
+            borderRadius: BorderRadius.circular(17), onTap: item.onTap == null ? null : () { Navigator.pop(context); item.onTap!(); },
+            child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13), decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: border)), child: Row(children: [
+              Container(width: 43, height: 43, decoration: BoxDecoration(color: item.tint, borderRadius: BorderRadius.circular(13)), child: Icon(item.icon, color: item.color, size: 22)),
+              const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(item.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: navy)), const SizedBox(height: 3), Text('সংগৃহীত অর্থ', style: TextStyle(fontSize: 11, color: muted))])),
+              Text(_money(item.amount), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: navy)), const SizedBox(width: 5), const Icon(Icons.chevron_right_rounded, color: Color(0xFF8994A8), size: 20),
+            ])),
+          ));
+        })),
+        const SizedBox(height: 13),
+        Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFFE7EFFB), borderRadius: BorderRadius.circular(14)), child: const Row(children: [Icon(Icons.info_outline_rounded, color: Color(0xFF1F4E8C), size: 18), SizedBox(width: 8), Expanded(child: Text('প্রতিটি খাতের পরিমাণ সফলভাবে সংরক্ষিত আদায়ের ভিত্তিতে দেখানো হয়েছে।', style: TextStyle(fontSize: 11, color: navy)))])),
+      ]),
     );
   }
 }
