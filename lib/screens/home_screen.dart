@@ -2635,4 +2635,373 @@ class HomeContentState extends State<HomeContent> {
       children: [
         Container(
           padding: const EdgeInsets.all(15),
-          decor
+          decoration: BoxDecoration(
+            color: color.withOpacity(.09),
+            shape: BoxShape.circle,
+            border: Border.all(color: color.withOpacity(.18)),
+          ),
+          child: Icon(icon, color: color, size: 24),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white
+                : const Color(0xFF263247),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSettingsCard(
+    IconData icon,
+    String title,
+    String subtitle,
+    Color color,
+    bool isDark,
+    VoidCallback onTap,
+  ) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF20283A) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withOpacity(.16)),
+          boxShadow: [
+            BoxShadow(
+              color: color.withOpacity(.06),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 25),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w800,
+                          color: isDark ? Colors.white : const Color(0xFF263247))),
+                  const SizedBox(height: 4),
+                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10,
+                          color: isDark ? Colors.white60 : Colors.black54)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CollectionItem {
+  final String title;
+  final double amount;
+  final IconData icon;
+  final Color color;
+  final Color tint;
+  final VoidCallback onTap;
+
+  const CollectionItem({
+    required this.title,
+    required this.amount,
+    required this.icon,
+    required this.color,
+    required this.tint,
+    required this.onTap,
+  });
+}
+
+void showCollectionSheet(
+  BuildContext context, {
+  required List<CollectionItem> items,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) {
+      final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
+      return SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF171D2B) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 38, height: 4,
+                  decoration: BoxDecoration(color: Colors.grey.shade400,
+                      borderRadius: BorderRadius.circular(5))),
+              const SizedBox(height: 14),
+              Text('আদায়ের বিবরণ', style: TextStyle(fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : const Color(0xFF17233B))),
+              const SizedBox(height: 10),
+              ...items.map((item) => ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: CircleAvatar(backgroundColor: item.tint,
+                    child: Icon(item.icon, color: item.color)),
+                title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('৳ ${NumberFormat('#,##0.##').format(item.amount)}'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  item.onTap();
+                },
+              )),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class RecentInvestment {
+  final String title;
+  final String personName;
+  final String typeLabel;
+  final String amount;
+  final String statusLabel;
+
+  const RecentInvestment({
+    required this.title,
+    required this.personName,
+    required this.typeLabel,
+    required this.amount,
+    required this.statusLabel,
+  });
+}
+
+class RecentInvestmentsSlider extends StatelessWidget {
+  final List<RecentInvestment> items;
+  final VoidCallback onSeeAll;
+
+  const RecentInvestmentsSlider({
+    super.key,
+    required this.items,
+    required this.onSeeAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            const Expanded(child: Text('সাম্প্রতিক বিনিয়োগ',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+            TextButton(onPressed: onSeeAll, child: const Text('সব দেখুন')),
+          ]),
+        ),
+        SizedBox(
+          height: 142,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return Container(
+                width: 245,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF20283A) : const Color(0xFFF6F8FC),
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(color: const Color(0xFF142F52).withOpacity(.10)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 5),
+                  Text('${item.personName} • ${item.typeLabel}', maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  const Spacer(),
+                  Row(children: [
+                    Expanded(child: Text(item.amount,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
+                    Text(item.statusLabel, style: const TextStyle(fontSize: 10,
+                        color: Color(0xFF16805B), fontWeight: FontWeight.w700)),
+                  ]),
+                ]),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class HomeSummaryCard extends StatelessWidget {
+  final double totalSavings;
+  final double totalInvestment;
+  final double totalCollection;
+  final double remainingDeposit;
+  final VoidCallback onTapSavings;
+  final VoidCallback onTapInvestment;
+  final VoidCallback onTapCollection;
+  final VoidCallback onTapRemaining;
+
+  const HomeSummaryCard({
+    super.key,
+    required this.totalSavings,
+    required this.totalInvestment,
+    required this.totalCollection,
+    required this.remainingDeposit,
+    required this.onTapSavings,
+    required this.onTapInvestment,
+    required this.onTapCollection,
+    required this.onTapRemaining,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final entries = <({String title, double amount, IconData icon, Color color, VoidCallback tap})>[
+      (title: 'মোট সঞ্চয়', amount: totalSavings, icon: Icons.savings_rounded, color: const Color(0xFF159B61), tap: onTapSavings),
+      (title: 'মোট বিনিয়োগ', amount: totalInvestment, icon: Icons.trending_up_rounded, color: const Color(0xFF1769AA), tap: onTapInvestment),
+      (title: 'মোট আদায়', amount: totalCollection, icon: Icons.payments_rounded, color: const Color(0xFF6845B5), tap: onTapCollection),
+      (title: 'অবশিষ্ট জমা', amount: remainingDeposit, icon: Icons.account_balance_wallet_rounded, color: const Color(0xFFB87918), tap: onTapRemaining),
+    ];
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E2636) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF142F52).withOpacity(.10)),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(.035), blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: entries.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2, childAspectRatio: 2.45,
+            crossAxisSpacing: 9, mainAxisSpacing: 9),
+        itemBuilder: (context, index) {
+          final e = entries[index];
+          return InkWell(
+            onTap: e.tap,
+            borderRadius: BorderRadius.circular(13),
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: e.color.withOpacity(isDark ? .15 : .07),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Row(children: [
+                Icon(e.icon, color: e.color, size: 22),
+                const SizedBox(width: 7),
+                Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 10, color: isDark ? Colors.white70 : Colors.black54)),
+                  const SizedBox(height: 3),
+                  FittedBox(alignment: Alignment.centerLeft, fit: BoxFit.scaleDown,
+                      child: Text('৳ ${NumberFormat('#,##0.##').format(e.amount)}',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
+                              color: isDark ? Colors.white : const Color(0xFF17233B)))),
+                ])),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class HomeActionButtons extends StatelessWidget {
+  final VoidCallback onDeposit;
+  final VoidCallback onExpense;
+  final VoidCallback onIncome;
+  final VoidCallback onInvestment;
+  final String depositAmount;
+  final String expenseAmount;
+  final String incomeAmount;
+  final String investmentAmount;
+
+  const HomeActionButtons({
+    super.key,
+    required this.onDeposit,
+    required this.onExpense,
+    required this.onIncome,
+    required this.onInvestment,
+    required this.depositAmount,
+    required this.expenseAmount,
+    required this.incomeAmount,
+    required this.investmentAmount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = <({String title, IconData icon, Color color, String amount, VoidCallback tap})>[
+      (title: 'জমা', icon: Icons.add_circle_outline_rounded, color: const Color(0xFF159B61), amount: depositAmount, tap: onDeposit),
+      (title: 'খরচ', icon: Icons.remove_circle_outline_rounded, color: const Color(0xFFE64B62), amount: expenseAmount, tap: onExpense),
+      (title: 'আয়', icon: Icons.payments_outlined, color: const Color(0xFF1769AA), amount: incomeAmount, tap: onIncome),
+      (title: 'বিনিয়োগ', icon: Icons.trending_up_rounded, color: const Color(0xFF6845B5), amount: investmentAmount, tap: onInvestment),
+    ];
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: actions.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, childAspectRatio: 2.5,
+          crossAxisSpacing: 9, mainAxisSpacing: 9),
+      itemBuilder: (context, index) {
+        final a = actions[index];
+        return Material(
+          color: a.color,
+          borderRadius: BorderRadius.circular(15),
+          child: InkWell(
+            onTap: a.tap,
+            borderRadius: BorderRadius.circular(15),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(children: [
+                Icon(a.icon, color: Colors.white, size: 23),
+                const SizedBox(width: 8),
+                Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(a.title, style: const TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.w800, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  FittedBox(alignment: Alignment.centerLeft,
+                      child: Text(a.amount, style: const TextStyle(
+                          color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600))),
+                ])),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
