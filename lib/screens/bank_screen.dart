@@ -1,15 +1,21 @@
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_service.dart';
 
 class BankScreen extends StatefulWidget {
-  const BankScreen({super.key});
+  // হোম পেজের "অবশিষ্ট জমা" (cashInHand) থেকে পাঠানো অ্যামাউন্ট। এটি দিলে
+  // উপরের "ব্যাংক একাউন্ট" কার্ডে এবং "ডাচ-বাংলা ব্যাংক" অ্যাকাউন্টে ঠিক
+  // সেই একই অ্যামাউন্টটা দেখানো হবে — অর্থাৎ হোম পেজ আর ব্যাংক পেজের এই
+  // নির্দিষ্ট জায়গাগুলোর টোটাল সবসময় একই থাকবে। অন্য কোথাও (MFS বা অন্য
+  // ব্যাংকে) এটা প্রভাব ফেলবে না।
+  final double? remainingDeposit;
+
+  const BankScreen({super.key, this.remainingDeposit});
 
   @override
   State<BankScreen> createState() => _BankScreenState();
@@ -28,8 +34,13 @@ class _BankScreenState extends State<BankScreen> {
 
   bool showAllTransactions = false;
 
-  // আপলোড করা লোগোর ফাইল পাথ (নাম -> পাথ)
-  final Map<String, String> _logoPaths = {};
+  // আপলোড করা লোগোর ছবি (নাম -> base64 ডেটা)।
+  // আগে এটি ডিভাইসের একটি ফোল্ডারে ফাইল আকারে সেভ হতো (path_provider দিয়ে),
+  // কিন্তু ওয়েব ভার্সনে (biniyoguddokta.github.io) path_provider/dart:io এর কোনো
+  // ইমপ্লিমেন্টেশন নেই বলে "MissingPluginException" এরর দিত এবং লোগো আপলোড
+  // হতো না। তাই এখন ছবিটি সরাসরি base64 টেক্সট হিসেবে SharedPreferences-এ
+  // সেভ হয় — এটি ওয়েব, অ্যান্ড্রয়েড, আইওএস সব জায়গাতেই নির্ভরযোগ্যভাবে কাজ করে।
+  final Map<String, String> _logoData = {};
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -46,13 +57,19 @@ class _BankScreenState extends State<BankScreen> {
     final Map<String, String> loaded = {};
     for (final key in prefs.getKeys()) {
       if (key.startsWith('logo_')) {
-        final path = prefs.getString(key);
-        if (path != null && File(path).existsSync()) {
-          loaded[key.substring(5)] = path;
+        final data = prefs.getString(key);
+        if (data == null || data.isEmpty) continue;
+        try {
+          // পুরনো ভার্সনে এখানে ফাইল পাথ সেভ থাকত, base64 নয় — সেরকম অচেনা
+          // (decode করা যায় না এমন) ডেটা পেলে বাদ দেওয়া হচ্ছে।
+          base64Decode(data);
+          loaded[key.substring(5)] = data;
+        } catch (_) {
+          await prefs.remove(key);
         }
       }
     }
-    if (mounted) setState(() => _logoPaths..clear()..addAll(loaded));
+    if (mounted) setState(() => _logoData..clear()..addAll(loaded));
   }
 
   Future<void> _pickLogo(String name) async {
@@ -64,37 +81,31 @@ class _BankScreenState extends State<BankScreen> {
       );
       if (img == null) return;
 
-      // img.path অনেক সময় এমন একটি ক্যাশ/কনটেন্ট প্রোভাইডার পাথ থেকে আসে যা
-      // অ্যাপের ডকুমেন্টস ফোল্ডারের চেয়ে আলাদা স্টোরেজ ভলিউমে থাকে। সেক্ষেত্রে
-      // File(...).copy() ব্যর্থ হয়ে "Invalid cross-device link" জাতীয় ত্রুটি
-      // দেয় এবং লোগো আপলোড হয় না। তাই copy() না করে সরাসরি বাইট পড়ে নতুন
-      // ফাইলে লেখা হচ্ছে — এটি সব ডিভাইস/স্টোরেজ ভলিউমে নির্ভরযোগ্যভাবে কাজ করে।
+      // আগে এখানে path_provider দিয়ে ডিভাইসের ফোল্ডারে ছবিটি ফাইল আকারে
+      // সেভ করা হতো। কিন্তু ওয়েব ভার্সনে path_provider-এর কোনো
+      // ইমপ্লিমেন্টেশন না থাকায় "MissingPluginException" এরর দিয়ে ব্যর্থ হতো।
+      // তাই এখন ছবির বাইট সরাসরি base64 টেক্সটে রূপান্তর করে SharedPreferences-এ
+      // সেভ করা হচ্ছে — এতে কোনো ফাইল সিস্টেম/প্লাগইনের দরকার পড়ে না, এবং এটি
+      // ওয়েব, অ্যান্ড্রয়েড, আইওএস — সব প্ল্যাটফর্মেই নির্ভরযোগ্যভাবে কাজ করে।
       final bytes = await img.readAsBytes();
 
-      final dir = await getApplicationDocumentsDirectory();
-      if (!await dir.exists()) {
-        await dir.create(recursive: true);
+      if (bytes.length > 2 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("ছবিটি অনেক বড়। দয়া করে ছোট আকারের একটি ছবি বেছে নিন।"),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
       }
 
-      final rawExt = img.name.contains('.') ? img.name.split('.').last : '';
-      final ext =
-          RegExp(r'^[A-Za-z0-9]{1,5}$').hasMatch(rawExt) ? rawExt : 'jpg';
-      final newFile = File(
-        '${dir.path}/logo_${name.hashCode}_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await newFile.writeAsBytes(bytes, flush: true);
+      final encoded = base64Encode(bytes);
 
       final prefs = await SharedPreferences.getInstance();
-      // আগের লোগো থাকলে মুছে ফেলা
-      final old = prefs.getString('logo_$name');
-      if (old != null && old != newFile.path && File(old).existsSync()) {
-        try {
-          await File(old).delete();
-        } catch (_) {}
-      }
-      await prefs.setString('logo_$name', newFile.path);
+      await prefs.setString('logo_$name', encoded);
 
-      if (mounted) setState(() => _logoPaths[name] = newFile.path);
+      if (mounted) setState(() => _logoData[name] = encoded);
     } on PlatformException catch (e) {
       if (!mounted) return;
       final deniedPermission = e.code.toLowerCase().contains('permission') ||
@@ -123,14 +134,8 @@ class _BankScreenState extends State<BankScreen> {
 
   Future<void> _removeLogo(String name) async {
     final prefs = await SharedPreferences.getInstance();
-    final old = prefs.getString('logo_$name');
-    if (old != null && File(old).existsSync()) {
-      try {
-        await File(old).delete();
-      } catch (_) {}
-    }
     await prefs.remove('logo_$name');
-    if (mounted) setState(() => _logoPaths.remove(name));
+    if (mounted) setState(() => _logoData.remove(name));
   }
 
   void _showLogoOptions(String name) {
@@ -147,7 +152,7 @@ class _BankScreenState extends State<BankScreen> {
                 _pickLogo(name);
               },
             ),
-            if (_logoPaths.containsKey(name))
+            if (_logoData.containsKey(name))
               ListTile(
                 leading: const Icon(Icons.delete, color: Colors.red),
                 title: const Text("লোগো মুছুন"),
@@ -206,9 +211,15 @@ class _BankScreenState extends State<BankScreen> {
     }
   }
 
+  // হোম পেজ থেকে "অবশিষ্ট জমা" (remainingDeposit) পাঠানো থাকলে সেটাই দেখানো
+  // হবে — না থাকলে লেনদেন থেকে হিসাব করা totalBank দেখানো হবে। এই অ্যামাউন্টটা
+  // শুধু উপরের "ব্যাংক একাউন্ট" কার্ডে এবং "ডাচ-বাংলা ব্যাংক" অ্যাকাউন্টে
+  // দেখানো হয় — অন্য কোথাও (MFS বা অন্য কোনো ব্যাংকে) না।
+  double get _displayedBankTotal => widget.remainingDeposit ?? totalBank;
+
   // কোন ব্যাংকের ব্যালেন্স কত — শুধু ডাচ-বাংলা পাবে, বাকিরা ০
   double _bankBalanceFor(String bankName) =>
-      bankName == _dutchBangla ? totalBank : 0.0;
+      bankName == _dutchBangla ? _displayedBankTotal : 0.0;
 
   List<dynamic> _bankTransactionsFor(String bankName) =>
       bankName == _dutchBangla ? bankOnlyTransactions : <dynamic>[];
@@ -222,7 +233,7 @@ class _BankScreenState extends State<BankScreen> {
           color: color,
           balance: _bankBalanceFor(logoName),
           transactions: _bankTransactionsFor(logoName),
-          logoPath: _logoPaths[logoName],
+          logoBase64: _logoData[logoName],
         ),
       ),
     );
@@ -237,7 +248,7 @@ class _BankScreenState extends State<BankScreen> {
           color: color,
           balance: totalMFS,
           transactions: mfsOnlyTransactions,
-          logoPath: _logoPaths[logoName],
+          logoBase64: _logoData[logoName],
         ),
       ),
     );
@@ -271,7 +282,7 @@ class _BankScreenState extends State<BankScreen> {
                     children: [
                       Expanded(
                         child: _buildBalanceCard(
-                            "ব্যাংক একাউন্ট", totalBank, Icons.account_balance, Colors.blue, isDark),
+                            "ব্যাংক একাউন্ট", _displayedBankTotal, Icons.account_balance, Colors.blue, isDark),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -407,12 +418,17 @@ class _BankScreenState extends State<BankScreen> {
 
   // লোগো: আপলোড করা ছবি থাকলে ছবি, না থাকলে initial badge
   Widget _buildLogo(String name, String initial, Color color) {
-    final path = _logoPaths[name];
-    if (path != null && File(path).existsSync()) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: Image.file(File(path), width: 40, height: 40, fit: BoxFit.cover),
-      );
+    final data = _logoData[name];
+    if (data != null && data.isNotEmpty) {
+      try {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Image.memory(base64Decode(data),
+              width: 40, height: 40, fit: BoxFit.cover),
+        );
+      } catch (_) {
+        // নষ্ট/অচেনা ডেটা হলে নিচের initial badge দেখানো হবে
+      }
     }
     return Container(
       width: 40,
@@ -488,20 +504,20 @@ class _ProviderDetailScreen extends StatelessWidget {
   final Color color;
   final double balance;
   final List<dynamic> transactions;
-  final String? logoPath;
+  final String? logoBase64;
 
   const _ProviderDetailScreen({
     required this.title,
     required this.color,
     required this.balance,
     required this.transactions,
-    this.logoPath,
+    this.logoBase64,
   });
 
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasLogo = logoPath != null && File(logoPath!).existsSync();
+    final hasLogo = logoBase64 != null && logoBase64!.isNotEmpty;
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
@@ -527,7 +543,8 @@ class _ProviderDetailScreen extends StatelessWidget {
                   if (hasLogo) ...[
                     ClipRRect(
                       borderRadius: BorderRadius.circular(14),
-                      child: Image.file(File(logoPath!), width: 64, height: 64, fit: BoxFit.cover),
+                      child: Image.memory(base64Decode(logoBase64!),
+                          width: 64, height: 64, fit: BoxFit.cover),
                     ),
                     const SizedBox(height: 10),
                   ],
