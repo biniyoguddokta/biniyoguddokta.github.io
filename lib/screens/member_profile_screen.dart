@@ -1030,7 +1030,16 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
     try {
       final source = society ? allTransactions : transactions;
-            final rows = <List<String>>[];
+      final selected = _filterStatementRows(source, period);
+      if (selected.isEmpty) {
+        throw Exception('নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি');
+      }
+
+      final periodLabel = period['all'] == true
+          ? 'সব মাস'
+          : '${period['month']}/${period['year']}';
+
+      final rows = <List<String>>[];
       final money = (double v) => v.toStringAsFixed(2);
 
       // Sort by date ascending for running balance
