@@ -162,6 +162,527 @@ class PdfDocumentService {
     );
   }
 
+
+  /// স্ক্রিনশট-স্টাইল সদস্য/সংগঠন স্টেটমেন্ট
+  static Future<Uint8List> _buildBankStyleStatement({
+    required String title,
+    required List<List<String>> rows,
+    String? note,
+  }) async {
+    final meta = <String, String>{};
+    final ledger = <List<String>>[];
+
+    for (final row in rows) {
+      if (row.isEmpty) continue;
+      // 5-column ledger: date, desc, debit, credit, balance
+      if (row.length >= 5) {
+        ledger.add([
+          row[0],
+          row[1],
+          row[2],
+          row[3],
+          row[4],
+        ]);
+        continue;
+      }
+      if (row.length >= 2) {
+        final key = row[0].trim();
+        final val = row[1].trim();
+        // Meta keys (Bangla / English)
+        const metaKeys = {
+          'সদস্যের নাম',
+          'সদস্য নাম',
+          'সদস্য নম্বর',
+          'সদস্য আইডি',
+          'মোবাইল',
+          'সময়কাল',
+          'হিসাবের ধরন',
+          'প্রতিবেদন তারিখ',
+          'মোট জমা',
+          'মোট উত্তোলন',
+          'মোট ব্যয়',
+          'মোট আয়',
+          'বর্তমান ব্যালেন্স',
+          'বকেয়া',
+          'বিনিয়োগ',
+          'লেনদেনের সংখ্যা',
+          'সদস্য সংখ্যা',
+          'মোট লেনদেন',
+          'নিট (জমা + আয় - ব্যয়)',
+          'প্রতিবেদনের সময়কাল',
+        };
+        if (metaKeys.contains(key) || key.endsWith(':')) {
+          meta[key.replaceAll(':', '').trim()] = val;
+        } else {
+          // Legacy 2-col tx → approximate ledger
+          final left = key;
+          final right = val;
+          String date = '';
+          String desc = left;
+          if (left.contains('•')) {
+            final p = left.split('•');
+            date = p[0].trim();
+            desc = p.length > 1 ? p.sublist(1).join('•').trim() : left;
+          }
+          String amount = right;
+          if (right.contains('•')) {
+            amount = right.split('•').first.trim();
+          }
+          final isOut = desc.contains('খরচ') ||
+              desc.contains('ব্যয়') ||
+              desc.contains('উত্তোলন') ||
+              desc.toLowerCase().contains('expense');
+          ledger.add([
+            date,
+            desc,
+            isOut ? amount : '-',
+            isOut ? '-' : amount,
+            '',
+          ]);
+        }
+      }
+    }
+
+    String m(String a, [String b = '']) {
+      if (meta[a] != null && meta[a]!.isNotEmpty) return meta[a]!;
+      if (b.isNotEmpty && meta[b] != null && meta[b]!.isNotEmpty) return meta[b]!;
+      return '—';
+    }
+
+    final memberName = m('সদস্যের নাম', 'সদস্য নাম');
+    final memberPhone = m('মোবাইল');
+    final memberId = m('সদস্য নম্বর', 'সদস্য আইডি');
+    final period = m('সময়কাল', 'প্রতিবেদনের সময়কাল');
+    final reportDate = m('প্রতিবেদন তারিখ');
+    final accountType = m('হিসাবের ধরন').isEmpty || m('হিসাবের ধরন') == '—'
+        ? (title.contains('সংগঠন') ? 'সংগঠন হিসাব' : 'সদস্য হিসাব')
+        : m('হিসাবের ধরন');
+
+    final totalDeposit = m('মোট জমা');
+    final totalWithdraw = meta.containsKey('মোট উত্তোলন')
+        ? m('মোট উত্তোলন')
+        : m('মোট ব্যয়');
+    final balance = meta.containsKey('বর্তমান ব্যালেন্স')
+        ? m('বর্তমান ব্যালেন্স')
+        : m('নিট (জমা + আয় - ব্যয়)');
+
+    final teal = PdfColor.fromInt(0xFF0B5F6B);
+    final tealDark = PdfColor.fromInt(0xFF0A4A54);
+    final soft = PdfColor.fromInt(0xFFF3F8F9);
+    final line = PdfColor.fromInt(0xFFD5E3E6);
+    final textDark = PdfColor.fromInt(0xFF1A2B2E);
+    final textMuted = PdfColor.fromInt(0xFF5B6F74);
+
+    Future<_RasterText> t(
+      String s, {
+      double size = 10,
+      FontWeight w = FontWeight.normal,
+      Color c = const Color(0xFF1A2B2E),
+      double maxW = 500,
+      TextAlign align = TextAlign.left,
+    }) {
+      return _renderText(
+        s,
+        fontSize: size,
+        maxWidth: maxW,
+        fontWeight: w,
+        color: c,
+        textAlign: align,
+      );
+    }
+
+    final brandTitle = await t(
+      'বিনিয়োগ উদ্যোক্তা',
+      size: 18,
+      w: FontWeight.w800,
+      c: const Color(0xFF0B5F6B),
+      maxW: 320,
+    );
+    final brandSub = await t(
+      'আজকের সঞ্চয়, আগামী দিনের উদ্যোগ',
+      size: 8,
+      c: const Color(0xFF5B6F74),
+      maxW: 320,
+    );
+    final secMember = await t(
+      'সদস্যের তথ্য',
+      size: 12,
+      w: FontWeight.w800,
+      c: const Color(0xFF0B5F6B),
+      maxW: 240,
+    );
+    final secStmt = await t(
+      'স্টেটমেন্টের তথ্য',
+      size: 12,
+      w: FontWeight.w800,
+      c: const Color(0xFF0B5F6B),
+      maxW: 240,
+    );
+    final secSummary = await t(
+      'হিসাবের সারাংশ',
+      size: 12,
+      w: FontWeight.w800,
+      c: const Color(0xFF0B5F6B),
+      maxW: 500,
+    );
+    final noteTitle = await t(
+      'নোট',
+      size: 11,
+      w: FontWeight.w800,
+      c: const Color(0xFF0B5F6B),
+      maxW: 200,
+    );
+    final noteBody = await t(
+      note?.trim().isNotEmpty == true
+          ? note!.trim()
+          : 'এটি একটি স্বয়ংক্রিয়ভাবে তৈরি সদস্য স্টেটমেন্ট।\nধন্যবাদ, বিনিয়োগ উদ্যোক্তা পরিবার।',
+      size: 9,
+      c: const Color(0xFF5B6F74),
+      maxW: 320,
+    );
+    final footer = await t(
+      'একসাথে গড়ি সমৃদ্ধ ভবিষ্যৎ',
+      size: 9,
+      w: FontWeight.w600,
+      c: const Color(0xFF0B5F6B),
+      maxW: 400,
+      align: TextAlign.center,
+    );
+    final scanLabel = await t(
+      'Scan for App',
+      size: 8,
+      c: const Color(0xFF5B6F74),
+      maxW: 80,
+      align: TextAlign.center,
+    );
+
+    Future<List<pw.Widget>> metaLine(String label, String value) async {
+      final a = await t(label, size: 9, c: const Color(0xFF5B6F74), maxW: 90);
+      final b = await t(':  $value', size: 9, w: FontWeight.w600, maxW: 150);
+      return [
+        pw.Row(children: [
+          _rasterWidget(a, width: 90, height: a.height),
+          _rasterWidget(b, width: 150, height: b.height),
+        ]),
+        pw.SizedBox(height: 3),
+      ];
+    }
+
+    final leftMeta = <pw.Widget>[];
+    leftMeta.addAll(await metaLine('সদস্যের নাম', memberName));
+    leftMeta.addAll(await metaLine('মোবাইল নম্বর', memberPhone));
+    leftMeta.addAll(await metaLine('সদস্য আইডি', memberId));
+
+    final rightMeta = <pw.Widget>[];
+    rightMeta.addAll(await metaLine('হিসাবের ধরন', accountType));
+    rightMeta.addAll(await metaLine('সময়কাল', period));
+    rightMeta.addAll(await metaLine(
+      'প্রতিবেদন তারিখ',
+      reportDate == '—'
+          ? DateTime.now().toIso8601String().split('T').first
+          : reportDate,
+    ));
+
+    Future<pw.Widget> summaryLine(String label, String value, {bool bold = false}) async {
+      final a = await t(label, size: 10, c: const Color(0xFF5B6F74), maxW: 140);
+      final b = await t(
+        value.startsWith('৳') || value.startsWith('ট') ? value : '৳ $value',
+        size: 11,
+        w: bold ? FontWeight.w800 : FontWeight.w700,
+        c: const Color(0xFF1A2B2E),
+        maxW: 160,
+      );
+      return pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 4),
+        child: pw.Row(
+          children: [
+            _rasterWidget(a, width: 140, height: a.height),
+            pw.Text(' :  ', style: pw.TextStyle(color: textMuted, fontSize: 10)),
+            _rasterWidget(b, width: 160, height: b.height),
+          ],
+        ),
+      );
+    }
+
+    final sumWidgets = <pw.Widget>[
+      await summaryLine('মোট জমা', totalDeposit),
+      await summaryLine('মোট উত্তোলন', totalWithdraw),
+      await summaryLine('বর্তমান ব্যালেন্স', balance, bold: true),
+    ];
+
+    // Table header labels as raster
+    final hDate = await t('তারিখ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
+    final hDesc = await t('বিবরণ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 150);
+    final hOut = await t('উত্তোলন (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
+    final hIn = await t('জমা (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
+    final hBal = await t('ব্যালেন্স (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 80);
+
+    final tableChildren = <pw.TableRow>[
+      pw.TableRow(
+        decoration: pw.BoxDecoration(color: teal),
+        children: [
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: _rasterWidget(hDate, width: 70, height: hDate.height),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: _rasterWidget(hDesc, width: 150, height: hDesc.height),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: _rasterWidget(hOut, width: 70, height: hOut.height),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: _rasterWidget(hIn, width: 70, height: hIn.height),
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            child: _rasterWidget(hBal, width: 80, height: hBal.height),
+          ),
+        ],
+      ),
+    ];
+
+    for (var i = 0; i < ledger.length; i++) {
+      final r = ledger[i];
+      final bg = i.isEven ? PdfColors.white : soft;
+      final cells = <_RasterText>[];
+      for (var c = 0; c < 5; c++) {
+        final raw = c < r.length ? r[c] : '';
+        cells.add(await t(
+          raw.isEmpty ? '-' : raw,
+          size: 8.5,
+          c: const Color(0xFF1A2B2E),
+          maxW: c == 1 ? 150 : 80,
+        ));
+      }
+      tableChildren.add(
+        pw.TableRow(
+          decoration: pw.BoxDecoration(color: bg),
+          children: [
+            for (var c = 0; c < 5; c++)
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: _rasterWidget(
+                  cells[c],
+                  width: c == 1 ? 150.0 : 70.0,
+                  height: cells[c].height,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final finalBalLabel = await t(
+      'সর্বশেষ ব্যালেন্স',
+      size: 10,
+      w: FontWeight.w800,
+      c: Colors.white,
+      maxW: 200,
+    );
+    final finalBalVal = await t(
+      balance.startsWith('৳') ? balance : '৳ $balance',
+      size: 11,
+      w: FontWeight.w800,
+      c: Colors.white,
+      maxW: 120,
+      align: TextAlign.right,
+    );
+
+    final doc = pw.Document();
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(28, 28, 28, 28),
+        build: (context) => [
+          // Header brand
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Container(
+                width: 36,
+                height: 36,
+                decoration: pw.BoxDecoration(
+                  color: teal,
+                  borderRadius: pw.BorderRadius.circular(8),
+                ),
+                child: pw.Center(
+                  child: pw.Text(
+                    'BU',
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              pw.SizedBox(width: 10),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  _rasterWidget(brandTitle, width: 280, height: brandTitle.height),
+                  pw.SizedBox(height: 2),
+                  _rasterWidget(brandSub, width: 280, height: brandSub.height),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 10),
+          pw.Container(height: 1.2, color: teal),
+          pw.SizedBox(height: 14),
+
+          // Member + statement info
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    _rasterWidget(secMember, width: 200, height: secMember.height),
+                    pw.SizedBox(height: 8),
+                    ...leftMeta,
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 16),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    _rasterWidget(secStmt, width: 200, height: secStmt.height),
+                    pw.SizedBox(height: 8),
+                    ...rightMeta,
+                  ],
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+
+          // Summary
+          _rasterWidget(secSummary, width: 300, height: secSummary.height),
+          pw.SizedBox(height: 8),
+          ...sumWidgets,
+          pw.SizedBox(height: 12),
+
+          // Ledger table
+          pw.Table(
+            border: pw.TableBorder.all(color: line, width: 0.6),
+            columnWidths: {
+              0: const pw.FlexColumnWidth(1.2),
+              1: const pw.FlexColumnWidth(2.2),
+              2: const pw.FlexColumnWidth(1.2),
+              3: const pw.FlexColumnWidth(1.2),
+              4: const pw.FlexColumnWidth(1.3),
+            },
+            children: tableChildren,
+          ),
+
+          // Final balance bar
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: pw.BoxDecoration(
+              color: tealDark,
+              borderRadius: const pw.BorderRadius.only(
+                bottomLeft: pw.Radius.circular(6),
+                bottomRight: pw.Radius.circular(6),
+              ),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                _rasterWidget(finalBalLabel, width: 180, height: finalBalLabel.height),
+                _rasterWidget(finalBalVal, width: 120, height: finalBalVal.height),
+              ],
+            ),
+          ),
+
+          pw.SizedBox(height: 18),
+          pw.Container(height: 1, color: line),
+          pw.SizedBox(height: 12),
+
+          // Note + QR placeholder
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Container(
+                      width: 18,
+                      height: 18,
+                      decoration: pw.BoxDecoration(
+                        color: teal,
+                        shape: pw.BoxShape.circle,
+                      ),
+                      child: pw.Center(
+                        child: pw.Text(
+                          'i',
+                          style: pw.TextStyle(
+                            color: PdfColors.white,
+                            fontSize: 11,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                    pw.SizedBox(width: 8),
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          _rasterWidget(noteTitle, width: 100, height: noteTitle.height),
+                          pw.SizedBox(height: 4),
+                          _rasterWidget(noteBody, width: 300, height: noteBody.height),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Column(
+                children: [
+                  pw.Container(
+                    width: 64,
+                    height: 64,
+                    padding: const pw.EdgeInsets.all(4),
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border.all(color: textDark, width: 1.2),
+                    ),
+                    child: pw.BarcodeWidget(
+                      barcode: pw.Barcode.qrCode(),
+                      data: 'https://biniyoguddokta.github.io',
+                      width: 56,
+                      height: 56,
+                      color: textDark,
+                    ),
+                  ),
+                  pw.SizedBox(height: 4),
+                  _rasterWidget(scanLabel, width: 70, height: scanLabel.height),
+                ],
+              ),
+            ],
+          ),
+
+          pw.SizedBox(height: 20),
+          pw.Center(
+            child: _rasterWidget(footer, width: 280, height: footer.height),
+          ),
+        ],
+      ),
+    );
+
+    return doc.save();
+  }
+
   static Future<Uint8List> _buildPdfBytes({
     required String title,
     required List<List<String>> rows,
@@ -170,6 +691,14 @@ class PdfDocumentService {
     String? attachmentLabel,
     bool premiumStatement = false,
   }) async {
+    if (premiumStatement) {
+      return _buildBankStyleStatement(
+        title: title,
+        rows: rows,
+        note: note,
+      );
+    }
+
     const double pageContentWidth = 527;
     const double firstColumnWidth = 175;
     const double secondColumnWidth = pageContentWidth - firstColumnWidth;
@@ -526,8 +1055,14 @@ class PdfDocumentService {
     required String title,
     required List<List<String>> rows,
     String? note,
+    bool premiumStatement = false,
   }) {
-    return _buildPdfBytes(title: title, rows: rows, note: note);
+    return _buildPdfBytes(
+      title: title,
+      rows: rows,
+      note: note,
+      premiumStatement: premiumStatement,
+    );
   }
 
   /// PDF-এর সব পৃষ্ঠা একত্র করে একটি লম্বা PNG তৈরি করে।
@@ -717,23 +1252,38 @@ class PdfDocumentService {
     throw Exception('PDF ফাইল পাওয়া যায়নি।');
   }
 
-  static Future<void> printDocument(SavedDocument document) async {
-    final file = File(document.path);
-
-    if (await file.exists()) {
-      await Printing.layoutPdf(
-        onLayout: (_) => file.readAsBytes(),
-      );
+  static Future<Uint8List?> _bytesOf(SavedDocument document) async {
+    if (document.path.startsWith('memory://')) {
+      return _memoryPdf[document.path];
     }
+    if (!kIsWeb) {
+      final file = File(document.path);
+      if (await file.exists()) {
+        return await file.readAsBytes();
+      }
+    }
+    return null;
+  }
+
+  static Future<void> printDocument(SavedDocument document) async {
+    final bytes = await _bytesOf(document);
+    if (bytes == null) {
+      throw Exception('PDF ফাইল পাওয়া যায়নি।');
+    }
+    await Printing.layoutPdf(onLayout: (_) async => bytes);
   }
 
   static Future<void> preview(SavedDocument document) async {
-    final file = File(document.path);
-
-    if (await file.exists()) {
-      await Printing.layoutPdf(
-        onLayout: (_) => file.readAsBytes(),
-      );
+    final bytes = await _bytesOf(document);
+    if (bytes == null) {
+      // fallback share
+      await share(document);
+      return;
+    }
+    try {
+      await Printing.layoutPdf(onLayout: (_) async => bytes);
+    } catch (_) {
+      await share(document);
     }
   }
 }
