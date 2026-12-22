@@ -719,6 +719,26 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     }
   }
 
+  String _monthShort(int m) {
+    const names = [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    if (m < 1 || m > 12) return '';
+    return names[m];
+  }
+
   DateTime? _statementDate(Map<String, dynamic> tx) {
     final raw =
         '${tx['Date'] ?? tx['date'] ?? tx['CreatedAt'] ?? tx['createdAt'] ?? ''}'
@@ -1010,121 +1030,121 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
     try {
       final source = society ? allTransactions : transactions;
-      final selected = _filterStatementRows(source, period);
+            final rows = <List<String>>[];
+      final money = (double v) => v.toStringAsFixed(2);
 
-      if (selected.isEmpty) {
-        throw Exception('নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি');
+      // Sort by date ascending for running balance
+      selected.sort((a, b) {
+        final da = _statementDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = _statementDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return da.compareTo(db);
+      });
+
+      double totalIn = 0;
+      double totalOut = 0;
+      double running = 0;
+
+      bool isCredit(String type) {
+        final t = type.trim();
+        return t == 'জমা' ||
+            t == 'আয়' ||
+            t == 'আয়' ||
+            t == 'লাভ' ||
+            t == 'মুনাফা' ||
+            t == 'বিলম্ব ফী' ||
+            t.toLowerCase().contains('income') ||
+            t.toLowerCase().contains('deposit');
       }
 
-      final periodLabel = period['all'] == true
-          ? 'সব মাস'
-          : '${period['month']}/${period['year']}';
+      bool isDebit(String type) {
+        final t = type.trim();
+        return t == 'খরচ' ||
+            t == 'ব্যয়' ||
+            t == 'ব্যয়' ||
+            t == 'উত্তোলন' ||
+            t == 'লাভ উত্তোলন' ||
+            t == 'বিনিয়োগ' ||
+            t == 'বিনিয়োগ' ||
+            t.toLowerCase().contains('expense') ||
+            t.toLowerCase().contains('withdraw');
+      }
 
-      final rows = <List<String>>[];
+      final ledger = <List<String>>[];
+      for (final tx in selected) {
+        final status = '${tx['Status'] ?? 'Paid'}'.toLowerCase();
+        final paid = status.isEmpty ||
+            status == 'paid' ||
+            status == 'পরিশোধিত' ||
+            status == 'সম্পন্ন';
+        // বকেয়া unpaid বাদ — শুধু হিসাবভুক্ত লেনদেন
+        if (!paid && '${tx['Type'] ?? ''}' == 'বকেয়া') continue;
+
+        final amount = _amount(tx['Amount']);
+        final type = '${tx['Type'] ?? 'লেনদেন'}';
+        final noteTxt = '${tx['Note'] ?? tx['note'] ?? tx['Description'] ?? ''}'.trim();
+        final desc = noteTxt.isEmpty ? type : '$type • $noteTxt';
+        final date = _statementDate(tx);
+        final dateStr = date == null
+            ? '${tx['Date'] ?? tx['date'] ?? ''}'
+            : '${date.day.toString().padLeft(2, '0')} '
+                '${_monthShort(date.month)} ${date.year}';
+
+        String debit = '-';
+        String credit = '-';
+        if (isDebit(type)) {
+          debit = money(amount);
+          totalOut += amount;
+          running -= amount;
+        } else if (isCredit(type)) {
+          credit = money(amount);
+          totalIn += amount;
+          running += amount;
+        } else {
+          // unknown → credit by default
+          credit = money(amount);
+          totalIn += amount;
+          running += amount;
+        }
+
+        final memberCol = society
+            ? ' • ${tx['MemberName'] ?? tx['memberName'] ?? ''}'
+            : '';
+
+        ledger.add([
+          dateStr,
+          '$desc$memberCol',
+          debit,
+          credit,
+          money(running),
+        ]);
+      }
 
       if (society) {
-        double totalDeposits = 0;
-        double totalIncome = 0;
-        double totalExpenses = 0;
-        double totalInvestment = 0;
-
-        for (final tx in selected) {
-          final type = '${tx['Type'] ?? ''}'.trim();
-          final status = '${tx['Status'] ?? 'Paid'}'.toLowerCase();
-
-          if (status != 'paid' && status != 'পরিশোধিত') continue;
-
-          final amount = _amount(tx['Amount']);
-
-          if (type == 'জমা') totalDeposits += amount;
-          if (type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') {
-            totalIncome += amount;
-          }
-          if (type == 'খরচ' || type == 'ব্যয়') totalExpenses += amount;
-          if (type == 'বিনিয়োগ' ||
-              type == 'বিনিয়োগ' ||
-              type.toLowerCase() == 'investment') {
-            totalInvestment += amount;
-          }
-        }
-
         rows.addAll([
-          ['প্রতিবেদনের সময়কাল', periodLabel],
-          ['সদস্য সংখ্যা', '${allMembers.length}'],
-          ['মোট লেনদেন', '${selected.length}'],
-          ['মোট জমা', '৳ ${totalDeposits.toStringAsFixed(2)}'],
-          ['মোট আয়', '৳ ${totalIncome.toStringAsFixed(2)}'],
-          ['মোট ব্যয়', '৳ ${totalExpenses.toStringAsFixed(2)}'],
-          ['মোট বিনিয়োগ', '৳ ${totalInvestment.toStringAsFixed(2)}'],
-          [
-            'নিট (জমা + আয় - ব্যয়)',
-            '৳ ${(totalDeposits + totalIncome - totalExpenses).toStringAsFixed(2)}'
-          ],
+          ['সদস্যের নাম', 'সম্পূর্ণ সংগঠন'],
+          ['সদস্য নম্বর', '${allMembers.length} জন'],
+          ['মোবাইল', '—'],
+          ['হিসাবের ধরন', 'সংগঠন হিসাব'],
+          ['সময়কাল', periodLabel],
+          ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
+          ['মোট জমা', '৳ ${money(totalIn)}'],
+          ['মোট উত্তোলন', '৳ ${money(totalOut)}'],
+          ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
         ]);
-
-        for (final tx in selected) {
-          rows.add([
-            '${tx['Date'] ?? tx['date'] ?? ''} • '
-                '${tx['MemberName'] ?? ''} • ${tx['Type'] ?? ''}',
-            '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • '
-                '${tx['Status'] ?? ''}',
-          ]);
-        }
       } else {
-        double totalDeposits = 0;
-        double totalIncome = 0;
-        double totalExpenses = 0;
-        double totalDue = 0;
-        double totalInvestment = 0;
-
-        for (final tx in selected) {
-          final amount = _amount(tx['Amount']);
-          final type = '${tx['Type'] ?? ''}';
-          final status = '${tx['Status'] ?? 'Paid'}'.toLowerCase();
-
-          final paid = status == 'paid' || status == 'পরিশোধিত';
-
-          if (type == 'জমা' && paid) totalDeposits += amount;
-
-          if ((type == 'আয়' || type == 'লাভ' || type == 'মুনাফা') && paid) {
-            totalIncome += amount;
-          }
-
-          if ((type == 'খরচ' || type == 'ব্যয়') && paid) {
-            totalExpenses += amount;
-          }
-
-          if (type == 'বকেয়া' && !paid) totalDue += amount;
-
-          if (type == 'বিনিয়োগ' ||
-              type == 'বিনিয়োগ' ||
-              type.toLowerCase() == 'investment') {
-            totalInvestment += amount;
-          }
-        }
-
         rows.addAll([
           ['সদস্যের নাম', memberName],
-          ['সদস্য নম্বর', '${widget.member['MemberID'] ?? '—'}'],
+          ['সদস্য নম্বর', '${widget.member['MemberID'] ?? widget.member['memberId'] ?? '—'}'],
           ['মোবাইল', memberPhone],
+          ['হিসাবের ধরন', 'সদস্য হিসাব'],
           ['সময়কাল', periodLabel],
-          ['মোট জমা', '৳ ${totalDeposits.toStringAsFixed(2)}'],
-          ['মোট আয়', '৳ ${totalIncome.toStringAsFixed(2)}'],
-          ['মোট ব্যয়', '৳ ${totalExpenses.toStringAsFixed(2)}'],
-          ['বকেয়া', '৳ ${totalDue.toStringAsFixed(2)}'],
-          ['বিনিয়োগ', '৳ ${totalInvestment.toStringAsFixed(2)}'],
-          ['লেনদেনের সংখ্যা', '${selected.length}'],
+          ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
+          ['মোট জমা', '৳ ${money(totalIn)}'],
+          ['মোট উত্তোলন', '৳ ${money(totalOut)}'],
+          ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
         ]);
-
-        for (final tx in selected) {
-          rows.add([
-            '${tx['Date'] ?? tx['date'] ?? ''} • '
-                '${tx['Type'] ?? 'লেনদেন'}',
-            '৳ ${_amount(tx['Amount']).toStringAsFixed(2)} • '
-                '${tx['Note'] ?? tx['Description'] ?? ''}',
-          ]);
-        }
       }
+      rows.addAll(ledger);
 
       final title = society
           ? 'সংগঠনের সম্পূর্ণ হিসাব বিবরণী'
@@ -1151,6 +1171,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             title: title,
             rows: rows,
             note: note,
+            premiumStatement: true,
           );
           final pages = await Printing.raster(bytes, dpi: 120).toList();
           if (pages.isEmpty) rethrow;
@@ -1174,6 +1195,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           title: title,
           rows: rows,
           note: note,
+          premiumStatement: true,
         );
         try {
           await Printing.sharePdf(
