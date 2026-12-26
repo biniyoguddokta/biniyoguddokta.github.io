@@ -308,10 +308,19 @@ class _MoreScreenState extends State<MoreScreen> {
                           setDialogState(() => isSavingSocial = true);
 
                           try {
-                            // ১. এখানে প্যারামিটারের নাম সংশোধন করা হয়েছে
+                            final currentPhone = phone.trim();
+                            if (currentPhone.isEmpty) {
+                              setDialogState(() => isSavingSocial = false);
+                              _showMessage(
+                                'ফোন নম্বর পাওয়া যায়নি। আবার লগইন করে চেষ্টা করুন।',
+                                isError: true,
+                              );
+                              return;
+                            }
+
                             final result =
                                 await ApiService.updateMemberProfile(
-                              phone: phone,
+                              phone: currentPhone,
                               whatsappLink: whatsappController.text.trim(),
                               messengerLink: messengerController.text.trim(),
                               facebookLink: facebookController.text.trim(),
@@ -321,8 +330,15 @@ class _MoreScreenState extends State<MoreScreen> {
 
                             if (!mounted || !dialogContext.mounted) return;
 
-                            if (result['status'] == 'success' ||
-                                result['message'] == 'Updated') {
+                            final status =
+                                (result['status'] ?? '').toString().toLowerCase();
+                            final message =
+                                (result['message'] ?? '').toString();
+                            final ok = status == 'success' ||
+                                message.toLowerCase().contains('updated') ||
+                                message.contains('আপডেট');
+
+                            if (ok) {
                               setState(() {
                                 facebookUrl = facebookController.text.trim();
                                 whatsappUrl = whatsappController.text.trim();
@@ -331,14 +347,16 @@ class _MoreScreenState extends State<MoreScreen> {
                               });
                               await _persistSocialLinks();
 
-
                               Navigator.pop(dialogContext);
-                              _showMessage('সামাজিক যোগাযোগের লিংক আপডেট হয়েছে।');
+                              _showMessage(
+                                'সামাজিক যোগাযোগের লিংক ক্লাউডে সেভ হয়েছে।',
+                              );
                             } else {
                               setDialogState(() => isSavingSocial = false);
                               _showMessage(
-                                result['message']?.toString() ??
-                                    'লিংক আপডেট করা যায়নি।',
+                                message.isNotEmpty
+                                    ? message
+                                    : 'লিংক আপডেট করা যায়নি।',
                                 isError: true,
                               );
                             }
@@ -1951,23 +1969,21 @@ class _MoreScreenState extends State<MoreScreen> {
                                   ),
                                 ),
                               ),
-                              if (_isAdmin) ...[
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _statementTile(
-                                    'সম্পূর্ণ সংগঠনের হিসাব',
-                                    'সকল সদস্যের',
-                                    [
-                                      AppColors.goldMid,
-                                      AppColors.goldDark,
-                                    ],
-                                    const Color(0xFF2B1F00),
-                                    () => _downloadStatement(
-                                      organization: true,
-                                    ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _statementTile(
+                                  'সম্পূর্ণ সংগঠনের হিসাব',
+                                  'সকল সদস্যের',
+                                  [
+                                    AppColors.goldMid,
+                                    AppColors.goldDark,
+                                  ],
+                                  const Color(0xFF2B1F00),
+                                  () => _downloadStatement(
+                                    organization: true,
                                   ),
                                 ),
-                              ],
+                              ),
                             ],
                           ),
                         ],
