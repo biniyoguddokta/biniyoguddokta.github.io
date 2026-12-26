@@ -220,6 +220,67 @@ class FirestoreBackendService {
     return rows.values.toList();
   }
 
+  static String _digitsOnly(String value) {
+    return value.replaceAll(RegExp(r'\D'), '');
+  }
+
+  static Set<String> _phoneVariants(String raw) {
+    final out = <String>{};
+    final trimmed = raw.trim();
+    if (trimmed.isNotEmpty) out.add(trimmed);
+
+    var digits = _digitsOnly(trimmed);
+    if (digits.isEmpty) return out;
+
+    out.add(digits);
+    if (digits.startsWith('0')) {
+      out.add(digits.substring(1));
+    }
+    if (digits.startsWith('880')) {
+      out.add(digits.substring(3));
+      out.add('0${digits.substring(3)}');
+    } else if (digits.length == 10) {
+      out.add('0$digits');
+      out.add('880$digits');
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      out.add('88$digits');
+      out.add(digits.substring(1));
+    }
+    return out;
+  }
+
+  /// সদস্য খোঁজা: ফোন ফরম্যাট আলাদা হলেও মিলবে (017… / 17… / +88017…)
+  static Future<DocumentReference<Map<String, dynamic>>?>
+      _findMemberByPhoneFlexible(String phone) async {
+    final variants = _phoneVariants(phone);
+    if (variants.isEmpty) return null;
+
+    for (final name in ['members', 'legacy_members']) {
+      final snapshot = await _db.collection(name).limit(2000).get();
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        for (final field in ['phone', 'Phone', 'mobile', 'Mobile']) {
+          final stored = (data[field] ?? '').toString().trim();
+          if (stored.isEmpty) continue;
+          if (variants.contains(stored)) return doc.reference;
+          final storedDigits = _digitsOnly(stored);
+          if (storedDigits.isNotEmpty &&
+              variants.any((v) => _digitsOnly(v) == storedDigits ||
+                  _digitsOnly(v).endsWith(storedDigits) ||
+                  storedDigits.endsWith(_digitsOnly(v)))) {
+            return doc.reference;
+          }
+        }
+        // doc id কখনো ফোন হয়
+        if (variants.contains(doc.id) ||
+            variants.contains(_digitsOnly(doc.id))) {
+          return doc.reference;
+        }
+      }
+    }
+    return null;
+  }
+
   static Future<DocumentReference<Map<String, dynamic>>?> _findRecord(
     String collection,
     List<String> fields,
@@ -780,14 +841,19 @@ class FirestoreBackendService {
 
       final phone = (data['phone'] ?? '').toString();
 
-      final memberRef = await _findRecord(
-        'members',
-        ['phone', 'Phone'],
-        phone,
-      );
+      // আগে exact string match-এ ফোন ফরম্যাট মিল না হলে সদস্য পাওয়া যেত না
+      // → সোশ্যাল লিংক Firestore-এ সেভ হতো না। এখন নরমালাইজড ম্যাচ।
+      final memberRef = await _findMemberByPhoneFlexible(phone) ??
+          await _findRecord(
+            'members',
+            ['phone', 'Phone'],
+            phone,
+          );
 
       if (memberRef == null) {
-        throw StateError('সদস্য পাওয়া যায়নি।');
+        throw StateError(
+          'সদস্য পাওয়া যায়নি। ফোন নম্বর চেক করুন ($phone)।',
+        );
       }
 
       final patch = <String, dynamic>{
@@ -827,21 +893,44 @@ class FirestoreBackendService {
         }
 
         if (action == 'updateMemberProfile') {
-          patch['whatsappLink'] =
-              (data['whatsappLink'] ?? '').toString().trim();
-
-          patch['facebookLink'] =
-              (data['facebookLink'] ?? '').toString().trim();
-
-          patch['messengerLink'] =
-              (data['messengerLink'] ?? '').toString().trim();
-
+          final wa = (data['whatsappLink'] ?? '').toString().trim();
+          final fb = (data['facebookLink'] ?? '').toString().trim();
+          final ms = (data['messengerLink'] ?? '').toString().trim();
           // Telegram UI — googleLink-এও রাখা হয় পুরনো ডেটার সাথে সামঞ্জস্যের জন্য
           final telegram = (data['telegramLink'] ?? data['googleLink'] ?? '')
               .toString()
               .trim();
+
+          // ক্যাননিক্যাল + লিগ্যাসি কী — রিড পাথ যেকোনো কী পড়লেও পাবে
+          patch['whatsappLink'] = wa;
+          patch['WhatsApp'] = wa;
+          patch['Whatsapp'] = wa;
+          patch['whatsapp'] = wa;
+          patch['WhatsAppUrl'] = wa;
+          patch['whatsappUrl'] = wa;
+
+          patch['facebookLink'] = fb;
+          patch['Facebook'] = fb;
+          patch['facebook'] = fb;
+          patch['FacebookUrl'] = fb;
+          patch['facebookUrl'] = fb;
+
+          patch['messengerLink'] = ms;
+          patch['Messenger'] = ms;
+          patch['messenger'] = ms;
+          patch['MessengerUrl'] = ms;
+          patch['messengerUrl'] = ms;
+
           patch['telegramLink'] = telegram;
+          patch['Telegram'] = telegram;
+          patch['telegram'] = telegram;
+          patch['TelegramUrl'] = telegram;
+          patch['telegramUrl'] = telegram;
           patch['googleLink'] = telegram;
+          patch['Google'] = telegram;
+          patch['google'] = telegram;
+          patch['GoogleUrl'] = telegram;
+          patch['googleUrl'] = telegram;
 
           final fields = data['profileFields'];
 
