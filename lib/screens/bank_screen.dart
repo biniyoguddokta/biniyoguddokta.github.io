@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -35,13 +36,19 @@ class _BankScreenState extends State<BankScreen> {
   bool showAllTransactions = false;
 
   // আপলোড করা লোগোর ছবি (নাম -> base64 ডেটা)।
-  // আগে এটি ডিভাইসের একটি ফোল্ডারে ফাইল আকারে সেভ হতো (path_provider দিয়ে),
-  // কিন্তু ওয়েব ভার্সনে (biniyoguddokta.github.io) path_provider/dart:io এর কোনো
-  // ইমপ্লিমেন্টেশন নেই বলে "MissingPluginException" এরর দিত এবং লোগো আপলোড
-  // হতো না। তাই এখন ছবিটি সরাসরি base64 টেক্সট হিসেবে SharedPreferences-এ
-  // সেভ হয় — এটি ওয়েব, অ্যান্ড্রয়েড, আইওএস সব জায়গাতেই নির্ভরযোগ্যভাবে কাজ করে।
+  // লোকাল ক্যাশ: SharedPreferences (অফলাইন/দ্রুত লোড)।
+  // শেয়ারড সোর্স: Firestore `bank_logos` কালেকশন — অন্য ফোন/সদস্যও একই লোগো দেখতে পায়।
   final Map<String, String> _logoData = {};
   final ImagePicker _picker = ImagePicker();
+
+  static final CollectionReference<Map<String, dynamic>> _logosCol =
+      FirebaseFirestore.instance.collection('bank_logos');
+
+  /// Firestore ডক আইডি: বাংলা নাম থাকলেও নিরাপদ আইডি।
+  String _logoDocId(String name) {
+    // Firestore Unicode সাপোর্ট করে; স্পেস/স্ল্যাশ এড়াতে encode করি।
+    return Uri.encodeComponent(name).replaceAll('%', '_');
+  }
 
   @override
   void initState() {
@@ -53,23 +60,79 @@ class _BankScreenState extends State<BankScreen> {
   // ---------------- লোগো ----------------
 
   Future<void> _loadLogos() async {
-    final prefs = await SharedPreferences.getInstance();
     final Map<String, String> loaded = {};
-    for (final key in prefs.getKeys()) {
-      if (key.startsWith('logo_')) {
+
+    // ১) লোকাল ক্যাশ (দ্রুত দেখানোর জন্য)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys()) {
+        if (!key.startsWith('logo_')) continue;
         final data = prefs.getString(key);
         if (data == null || data.isEmpty) continue;
         try {
-          // পুরনো ভার্সনে এখানে ফাইল পাথ সেভ থাকত, base64 নয় — সেরকম অচেনা
-          // (decode করা যায় না এমন) ডেটা পেলে বাদ দেওয়া হচ্ছে।
           base64Decode(data);
           loaded[key.substring(5)] = data;
         } catch (_) {
           await prefs.remove(key);
         }
       }
+    } catch (_) {}
+
+    if (mounted && loaded.isNotEmpty) {
+      setState(() => _logoData..clear()..addAll(loaded));
     }
+
+    // ২) Firestore থেকে শেয়ারড লোগো (অন্য ডিভাইস/সদস্যের আপলোড)
+    try {
+      final snap = await _logosCol.get();
+      final prefs = await SharedPreferences.getInstance();
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final name = (data['name'] ?? '').toString().trim();
+        final b64 = (data['data'] ?? '').toString();
+        if (name.isEmpty || b64.isEmpty) continue;
+        try {
+          base64Decode(b64);
+        } catch (_) {
+          continue;
+        }
+        loaded[name] = b64;
+        // লোকাল ক্যাশও আপডেট — পরের বার দ্রুত লোড
+        await prefs.setString('logo_$name', b64);
+      }
+    } catch (_) {
+      // Firestore অফলাইন/অথ না থাকলে লোকাল ক্যাশ দিয়ে চলবে
+    }
+
     if (mounted) setState(() => _logoData..clear()..addAll(loaded));
+  }
+
+  Future<void> _saveLogoEverywhere(String name, String encoded) async {
+    // লোকাল
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('logo_$name', encoded);
+    } catch (_) {}
+
+    // Firestore — সব ডিভাইস/সদস্য দেখতে পাবে
+    try {
+      await _logosCol.doc(_logoDocId(name)).set({
+        'name': name,
+        'data': encoded,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              "লোগো এই ডিভাইসে সেভ হয়েছে, কিন্তু ক্লাউডে পাঠানো যায়নি: $e",
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _pickLogo(String name) async {
@@ -81,12 +144,6 @@ class _BankScreenState extends State<BankScreen> {
       );
       if (img == null) return;
 
-      // আগে এখানে path_provider দিয়ে ডিভাইসের ফোল্ডারে ছবিটি ফাইল আকারে
-      // সেভ করা হতো। কিন্তু ওয়েব ভার্সনে path_provider-এর কোনো
-      // ইমপ্লিমেন্টেশন না থাকায় "MissingPluginException" এরর দিয়ে ব্যর্থ হতো।
-      // তাই এখন ছবির বাইট সরাসরি base64 টেক্সটে রূপান্তর করে SharedPreferences-এ
-      // সেভ করা হচ্ছে — এতে কোনো ফাইল সিস্টেম/প্লাগইনের দরকার পড়ে না, এবং এটি
-      // ওয়েব, অ্যান্ড্রয়েড, আইওএস — সব প্ল্যাটফর্মেই নির্ভরযোগ্যভাবে কাজ করে।
       final bytes = await img.readAsBytes();
 
       if (bytes.length > 2 * 1024 * 1024) {
@@ -101,9 +158,7 @@ class _BankScreenState extends State<BankScreen> {
       }
 
       final encoded = base64Encode(bytes);
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('logo_$name', encoded);
+      await _saveLogoEverywhere(name, encoded);
 
       if (mounted) setState(() => _logoData[name] = encoded);
     } on PlatformException catch (e) {
@@ -133,8 +188,13 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   Future<void> _removeLogo(String name) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('logo_$name');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('logo_$name');
+    } catch (_) {}
+    try {
+      await _logosCol.doc(_logoDocId(name)).delete();
+    } catch (_) {}
     if (mounted) setState(() => _logoData.remove(name));
   }
 
@@ -417,78 +477,164 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   // লোগো: আপলোড করা ছবি থাকলে ছবি, না থাকলে initial badge
-  Widget _buildLogo(String name, String initial, Color color) {
+  Widget _buildLogo(String name, String initial, Color color, {double size = 56}) {
     final data = _logoData[name];
     if (data != null && data.isNotEmpty) {
       try {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(11),
-          child: Image.memory(base64Decode(data),
-              width: 40, height: 40, fit: BoxFit.cover),
+        return Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: color.withOpacity(0.25),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Image.memory(
+              base64Decode(data),
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+            ),
+          ),
         );
       } catch (_) {
         // নষ্ট/অচেনা ডেটা হলে নিচের initial badge দেখানো হবে
       }
     }
     return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(11)),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color, color.withOpacity(0.75)],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.3),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
       alignment: Alignment.center,
-      child: Text(initial,
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+      child: Text(
+        initial,
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+          fontSize: size * 0.38,
+        ),
+      ),
     );
   }
 
   Widget _buildProviderTile(
       String name, String initial, Color color, double balance, bool isDark,
       {required VoidCallback onTap}) {
+    final isDutch = name == _dutchBangla;
+    final amountColor = balance > 0
+        ? color
+        : (isDark ? Colors.grey[500]! : Colors.grey[500]!);
+
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       onLongPress: () => _showLogoOptions(name),
       child: Stack(
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
             decoration: BoxDecoration(
-              color: isDark ? Colors.grey[800] : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5)],
+              color: isDark ? Colors.grey[850] : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: isDutch
+                  ? Border.all(color: color.withOpacity(0.45), width: 1.4)
+                  : null,
+              boxShadow: [
+                BoxShadow(
+                  color: isDutch
+                      ? color.withOpacity(0.18)
+                      : Colors.black.withOpacity(0.06),
+                  blurRadius: isDutch ? 12 : 6,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _buildLogo(name, initial, color),
-                const SizedBox(height: 6),
+                // লোগো বড় — ডাচ-বাংলার জন্য একটু বেশি
+                _buildLogo(name, initial, color, size: isDutch ? 64 : 56),
+                const SizedBox(height: 10),
                 Text(
                   name,
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black87),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : Colors.black87,
+                    height: 1.2,
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text("৳ ${balance.toStringAsFixed(0)}",
+                const SizedBox(height: 6),
+                // অবশিষ্ট এমাউন্ট — ব্যাংকের কালারে, বোল্ড
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: balance > 0
+                        ? color.withOpacity(isDark ? 0.22 : 0.12)
+                        : (isDark
+                            ? Colors.white.withOpacity(0.06)
+                            : Colors.grey.withOpacity(0.08)),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    "৳ ${balance.toStringAsFixed(0)}",
                     style: TextStyle(
-                        fontSize: 11, color: isDark ? Colors.grey[400] : Colors.grey[600])),
+                      fontSize: isDutch ? 14 : 12,
+                      fontWeight: FontWeight.w800,
+                      color: amountColor,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
           // লোগো আপলোডের ছোট ক্যামেরা বাটন
           Positioned(
-            top: 2,
-            right: 2,
+            top: 4,
+            right: 4,
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => _showLogoOptions(name),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Icon(Icons.camera_alt, size: 14, color: isDark ? Colors.grey[400] : Colors.grey[500]),
+              child: Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.black.withOpacity(0.35)
+                      : Colors.white.withOpacity(0.9),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.camera_alt,
+                  size: 13,
+                  color: isDark ? Colors.grey[300] : Colors.grey[600],
+                ),
               ),
             ),
           ),
