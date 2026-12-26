@@ -1137,7 +1137,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ['সময়কাল', periodLabel],
           ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
           ['মোট জমা', '৳ ${money(totalIn)}'],
-          ['মোট উত্তোলন', '৳ ${money(totalOut)}'],
+          ['মোট খরচ', '৳ ${money(totalOut)}'],
           ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
         ]);
       } else {
@@ -1149,7 +1149,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ['সময়কাল', periodLabel],
           ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
           ['মোট জমা', '৳ ${money(totalIn)}'],
-          ['মোট উত্তোলন', '৳ ${money(totalOut)}'],
+          ['মোট খরচ', '৳ ${money(totalOut)}'],
           ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
         ]);
       }
