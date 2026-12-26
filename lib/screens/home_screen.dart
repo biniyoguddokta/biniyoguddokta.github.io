@@ -2624,4 +2624,1729 @@ class HomeContentState extends State<HomeContent> {
 
   Future<void> _deleteSmsEntry(String docId) async {
     try {
-      await _smsEntriesRef.doc(docId).delete()
+      await _smsEntriesRef.doc(docId).delete();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডিলিট করতে ব্যর্থ হয়েছে: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _submitSmsCharge(String text) async {
+    try {
+      await _smsChargesRef.add({
+        'text': text,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('যোগ করতে ব্যর্থ হয়েছে: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteSmsCharge(String docId) async {
+    try {
+      await _smsChargesRef.doc(docId).delete();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ডিলিট করতে ব্যর্থ হয়েছে: $e')),
+        );
+      }
+    }
+  }
+
+  void _addSmsItem(String section) {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text('$section যোগ করুন'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: 'বিবরণ লিখুন',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('বাতিল'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0755D9),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final text = controller.text.trim();
+              Navigator.pop(dialogContext);
+              if (text.isNotEmpty) {
+                _submitSmsEntry(section, text);
+              }
+            },
+            child: const Text('সংরক্ষণ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSmsSection(String section) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(section),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _smsEntriesRef.where('section', isEqualTo: section).snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('ডেটা লোড করতে সমস্যা হয়েছে:\n${snapshot.error}'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                );
+              }
+              final docs = _sortedByCreatedAt(snapshot.data!.docs);
+              if (docs.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('কোনো তথ্য পাওয়া যায়নি।'),
+                );
+              }
+              return ListView(
+                shrinkWrap: true,
+                children: docs.map((doc) {
+                  final text = (doc.data()['text'] ?? '').toString();
+                  return ListTile(
+                    title: Text(text),
+                    trailing: isAdmin
+                        ? IconButton(
+                            icon: const Icon(Icons.delete_outline, color: Colors.red),
+                            onPressed: () => _deleteSmsEntry(doc.id),
+                          )
+                        : null,
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ),
+        actions: [
+          if (isAdmin)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _addSmsItem(section);
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('যোগ করুন'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('বন্ধ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSmsCharges() {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('বাল্ক SMS চার্জ'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: _smsChargesRef.snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text('ডেটা লোড করতে সমস্যা হয়েছে:\n${snapshot.error}'),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    );
+                  }
+                  final docs = _sortedByCreatedAt(snapshot.data!.docs);
+                  if (docs.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text('কোনো চার্জ যোগ করা হয়নি।'),
+                    );
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: docs.map((doc) {
+                      final text = (doc.data()['text'] ?? '').toString();
+                      return ListTile(
+                        title: Text(text),
+                        trailing: isAdmin
+                            ? IconButton(
+                                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                onPressed: () => _deleteSmsCharge(doc.id),
+                              )
+                            : null,
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              if (isAdmin)
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(hintText: 'নতুন চার্জ লিখুন'),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          if (isAdmin)
+            TextButton(
+              onPressed: () {
+                final text = controller.text.trim();
+                if (text.isNotEmpty) {
+                  controller.clear();
+                  _submitSmsCharge(text);
+                }
+              },
+              child: const Text('চার্জ যোগ করুন'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('বন্ধ'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _smsCard({
+    required String title,
+    required Widget customIcon,
+    required Color color,
+    required Color bgColor,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _showSmsSection(title),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  height: 86,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: color.withOpacity(0.14), width: 1.2),
+                    boxShadow: [
+                      BoxShadow(color: color.withOpacity(0.06), blurRadius: 8, offset: const Offset(0, 3)),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      const Spacer(flex: 2),
+                      SizedBox(height: 44, width: 44, child: Center(child: customIcon)),
+                      const Spacer(flex: 2),
+                      Container(
+                        height: 3.5,
+                        width: 22,
+                        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+                // অ্যাডমিনের জন্য ছোট ➕ বাটন — এই নির্দিষ্ট ঘরে সরাসরি নতুন এন্ট্রি যোগ করা যাবে।
+                if (isAdmin)
+                  Positioned(
+                    top: -6,
+                    right: -6,
+                    child: GestureDetector(
+                      onTap: () => _addSmsItem(title),
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: [BoxShadow(color: color.withOpacity(.4), blurRadius: 5, offset: const Offset(0, 2))],
+                        ),
+                        child: const Icon(Icons.add, color: Colors.white, size: 14),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0B1E3D)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSmsCard(bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 15),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E2537) : Colors.white,
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: [
+            BoxShadow(color: const Color(0xFF0755D9).withOpacity(0.10), blurRadius: 24, offset: const Offset(0, 10)),
+          ],
+        ),
+        child: Column(
+          children: [
+            SizedBox(
+              width: double.infinity,
+              height: 74,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: CustomPaint(painter: _HeaderBackgroundPainter())),
+                  const Positioned(
+                    left: 20,
+                    bottom: 4,
+                    child: Row(
+                      children: [
+                        _HeaderChatBubbleIcon(),
+                        SizedBox(width: 10),
+                        Text(
+                          'SMS',
+                          style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    right: 12,
+                    top: 15,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(30),
+                            gradient: const LinearGradient(colors: [Color(0xFF8534F3), Color(0xFF5A16D8)]),
+                            boxShadow: [BoxShadow(color: const Color(0xFF6524E6).withOpacity(0.38), blurRadius: 10, offset: const Offset(0, 4))],
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(30),
+                              onTap: _showSmsCharges,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10.5),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const _PriceTagIcon(),
+                                    const SizedBox(width: 7),
+                                    const Text(
+                                      'চার্জ দেখুন',
+                                      style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    // অ্যাডমিনের জন্য ➕ আইকন, বাকিদের জন্য সাধারণ তীর।
+                                    Icon(
+                                      isAdmin ? Icons.add_circle : Icons.chevron_right_rounded,
+                                      color: Colors.white,
+                                      size: isAdmin ? 18 : 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: -11,
+                          right: -4,
+                          child: CustomPaint(size: const Size(26, 20), painter: _SparksPainter()),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _smsCard(title: 'SMS ক্রেডিট', color: const Color(0xFF0B9E2B), bgColor: const Color(0xFFE5F9E9), customIcon: const _CreditChatIcon()),
+                  const SizedBox(width: 9),
+                  _smsCard(title: 'SMS টেমপ্লেট', color: const Color(0xFF0B76E8), bgColor: const Color(0xFFE3F2FE), customIcon: const _TemplateChatIcon()),
+                  const SizedBox(width: 9),
+                  _smsCard(title: 'বাল্ক SMS', color: const Color(0xFFF57C00), bgColor: const Color(0xFFFFF0DF), customIcon: const _MegaphoneIcon()),
+                  const SizedBox(width: 9),
+                  _smsCard(title: 'SMS ইতিহাস', color: const Color(0xFF1C3496), bgColor: const Color(0xFFEEF0FC), customIcon: const _HistoryClockIcon()),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSettingsCard(
+    IconData icon,
+    String title,
+    String subtitle,
+    Color color,
+    bool isDark,
+    VoidCallback onTap,
+  ) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 80,
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey[800] : Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: Colors.grey.shade200,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                icon,
+                color: color,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Colors.grey,
+                      fontSize: 10,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+// ==================== HOME ACTION BUTTON DESIGN ====================
+
+/// ============================================================
+/// হোম স্ক্রিনের ৪টি অ্যাকশন বাটন: জমা, খরচ, আয়, বিনিয়োগ
+/// ============================================================
+/// ডিজাইন স্পেক (অন্য এআই বা ডেভেলপারের জন্য):
+///
+/// - ৪টি বাটন এক সারিতে, সমান চওড়া, মাঝে ৮px ফাঁক।
+/// - প্রতিটি বাটন সলিড এক রঙের (গ্র্যাডিয়েন্ট নেই)।
+/// - গোল কোণ: 18, ন্যূনতম উচ্চতা: 88।
+/// - ওপরে একটি ৩৬×৩৬ গোল আইকন বৃত্ত: সাদা ২০% স্বচ্ছতা, ভেতরে ২০px আইকন।
+/// - নিচে লেবেল: ১৩px, মাঝারি বোল্ড (w500), সাদা।
+/// - ঐচ্ছিক পরিমাণ (amount) লেবেলের নিচে, ১২px, সাদা ৯০%।
+/// - ট্যাপ করলে ভেতরের ইন্টারফেসে যাবে (onTap)। ট্যাপে রিপল ইফেক্ট থাকবে।
+/// - বিনিয়োগ বাটন নেভি রঙের; তার আইকন ও পরিমাণ সোনালি (#E2B65A),
+///   আইকন বৃত্ত সোনালি ২৫% স্বচ্ছতা।
+///
+/// রং:
+///   জমা      #12805C
+///   খরচ      #C23B4A
+///   আয়      #0E7C86
+///   বিনিয়োগ #0B1F4A  (সোনালি অ্যাকসেন্ট #E2B65A)
+///
+/// ব্যবহার:
+/// HomeActionButtons(
+///   onDeposit: () {},
+///   onExpense: () {},
+///   onIncome: () {},
+///   onInvestment: () {},
+///   depositAmount: '৳ 1,20,000',   // ঐচ্ছিক
+///   expenseAmount: '৳ 35,500',
+///   incomeAmount: '৳ 18,200',
+///   investmentAmount: '৳ 50,000',
+/// )
+
+class ActionColors {
+  static const Color deposit = Color(0xFF12805C);
+  static const Color expense = Color(0xFFC23B4A);
+  static const Color income = Color(0xFF0E7C86);
+  static const Color investment = Color(0xFF0B1F4A);
+  static const Color gold = Color(0xFFE2B65A);
+}
+
+class HomeActionButtons extends StatelessWidget {
+  final VoidCallback? onDeposit;
+  final VoidCallback? onExpense;
+  final VoidCallback? onIncome;
+  final VoidCallback? onInvestment;
+  final String? depositAmount;
+  final String? expenseAmount;
+  final String? incomeAmount;
+  final String? investmentAmount;
+
+  const HomeActionButtons({
+    super.key,
+    this.onDeposit,
+    this.onExpense,
+    this.onIncome,
+    this.onInvestment,
+    this.depositAmount,
+    this.expenseAmount,
+    this.incomeAmount,
+    this.investmentAmount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _ActionButton(
+            label: 'জমা',
+            icon: Icons.payments_outlined,
+            color: ActionColors.deposit,
+            amount: depositAmount,
+            onTap: onDeposit,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'খরচ',
+            icon: Icons.shopping_bag_outlined,
+            color: ActionColors.expense,
+            amount: expenseAmount,
+            onTap: onExpense,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'আয়',
+            icon: Icons.savings_outlined,
+            color: ActionColors.income,
+            amount: incomeAmount,
+            onTap: onIncome,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _ActionButton(
+            label: 'বিনিয়োগ',
+            icon: Icons.trending_up_rounded,
+            color: ActionColors.investment,
+            accent: ActionColors.gold, // শুধু বিনিয়োগে সোনালি
+            amount: investmentAmount,
+            onTap: onInvestment,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color? accent; // দিলে আইকন ও পরিমাণ এই রঙে হবে
+  final String? amount;
+  final VoidCallback? onTap;
+
+  const _ActionButton({
+    required this.label,
+    required this.icon,
+    required this.color,
+    this.accent,
+    this.amount,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color iconColor = accent ?? Colors.white;
+    final Color circleColor = accent != null
+        ? accent!.withOpacity(0.25)
+        : Colors.white.withOpacity(0.2);
+    final Color amountColor =
+        accent ?? Colors.white.withOpacity(0.9);
+
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 88),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: circleColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 20, color: iconColor),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
+                ),
+                if (amount != null) ...[
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      amount!,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: amountColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ==================== RECENT INVESTMENTS SLIDER DESIGN ====================
+
+/// ------------------------------------------------------------
+/// সাম্প্রতিক বিনিয়োগ – প্রিমিয়াম স্লাইডার
+/// ------------------------------------------------------------
+/// ব্যবহার:
+///
+/// RecentInvestmentsSlider(
+///   items: [
+///     RecentInvestment(
+///       title: 'প্রজেক্টর',
+///       personName: 'মোঃ সুজা উল করিম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 10,000',
+///       statusLabel: 'চলমান',
+///     ),
+///     RecentInvestment(
+///       title: 'ইজিবাইক ব্যাটারি (KGF-150 MPR)',
+///       personName: 'মোঃ জবাইদুল ইসলাম',
+///       typeLabel: 'কিস্তিতে পণ্য',
+///       amount: '৳ 40,000',
+///       statusLabel: 'চলমান',
+///     ),
+///   ],
+///   onSeeAll: () {},
+/// )
+///
+/// ফন্ট: আপনার অ্যাপের থিমের ফন্টই ব্যবহার হবে। আমার ডিজাইনে
+/// Hind Siliguri ছিল; চাইলে থিমে সেটি সেট করে নিন।
+
+// ---------------------------- রং ----------------------------
+class InvColors {
+  static const Color navy = Color(0xFF0B1F4A); // কার্ড
+  static const Color gold = Color(0xFFE2B65A); // টাকা, আইকন বর্ডার, সক্রিয় ডট
+  static const Color goldDark = Color(0xFF8A6A1F); // "সব দেখুন"
+  static const Color mint = Color(0xFF5EE0AA); // চলমান
+  static const Color background = Color(0xFFF6F8FC); // পটভূমি
+  static const Color subtitle = Color(0xFF5B6577); // হেডার সাবটাইটেল
+  static const Color cardSubtext = Color(0xFFB7C3DD); // কার্ডের ছোট লেখা
+  static const Color dotInactive = Color(0xFFC5CCDB);
+  static const Color progressTrack = Color(0xFFDDE2EE);
+}
+
+// --------------------------- মডেল ---------------------------
+class RecentInvestment {
+  final String title;
+  final String personName;
+  final String typeLabel;
+  final String amount;
+  final String statusLabel;
+
+  const RecentInvestment({
+    required this.title,
+    required this.personName,
+    required this.typeLabel,
+    required this.amount,
+    this.statusLabel = 'চলমান',
+  });
+}
+
+// -------------------------- সেকশন --------------------------
+class RecentInvestmentsSlider extends StatefulWidget {
+  final List<RecentInvestment> items;
+  final VoidCallback? onSeeAll;
+  final Duration autoSlideDuration;
+
+  const RecentInvestmentsSlider({
+    super.key,
+    required this.items,
+    this.onSeeAll,
+    this.autoSlideDuration = const Duration(seconds: 10),
+  });
+
+  @override
+  State<RecentInvestmentsSlider> createState() =>
+      _RecentInvestmentsSliderState();
+}
+
+class _RecentInvestmentsSliderState extends State<RecentInvestmentsSlider>
+    with SingleTickerProviderStateMixin {
+  late final PageController _pageController;
+  late final AnimationController _timer;
+  int _current = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.82);
+    _timer = AnimationController(vsync: this, duration: widget.autoSlideDuration)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed) _goNext();
+      });
+    if (widget.items.length > 1) _timer.forward();
+  }
+
+  void _goNext() {
+    if (!mounted || widget.items.length < 2) return;
+    final next = (_current + 1) % widget.items.length;
+    // ডান থেকে বামে স্লাইড হবে; শেষ কার্ডের পর আবার প্রথমটিতে ফিরবে।
+    _pageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  void _onPageChanged(int index) {
+    setState(() => _current = index);
+    // অটো বা হাতে স্লাইড, যেটাই হোক, টাইমার আবার ১০ সেকেন্ড থেকে শুরু।
+    if (widget.items.length > 1) _timer.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _timer.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      decoration: BoxDecoration(
+        color: InvColors.background,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ---------------- হেডার ----------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: InvColors.navy,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.trending_up_rounded,
+                      color: InvColors.gold, size: 22),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'সাম্প্রতিক বিনিয়োগ',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: InvColors.navy,
+                          height: 1.3,
+                        ),
+                      ),
+                      Text(
+                        'সর্বশেষ যুক্ত হওয়া প্রজেক্ট',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: InvColors.subtitle,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: widget.onSeeAll,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                    child: Text(
+                      'সব দেখুন',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: InvColors.goldDark,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // ---------------- স্লাইডার ----------------
+          SizedBox(
+            height: 196, // শ্যাডোর জায়গাসহ
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: false,
+              clipBehavior: Clip.none,
+              onPageChanged: _onPageChanged,
+              itemCount: widget.items.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: index == 0 ? 20 : 0,
+                    right: 14,
+                    bottom: 12,
+                  ),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: index == _current ? 1.0 : 0.75,
+                    child: _InvestmentCard(item: widget.items[index]),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // ------------- ডট + প্রগ্রেস বার -------------
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                ...List.generate(widget.items.length, (i) {
+                  final active = i == _current;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    margin: const EdgeInsets.only(right: 12),
+                    width: active ? 26 : 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: active ? InvColors.gold : InvColors.dotInactive,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  );
+                }),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: AnimatedBuilder(
+                      animation: _timer,
+                      builder: (context, _) => LinearProgressIndicator(
+                        value: widget.items.length > 1 ? _timer.value : 0,
+                        minHeight: 4,
+                        backgroundColor: InvColors.progressTrack,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            InvColors.navy),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+}
+
+// ---------------------------- কার্ড ----------------------------
+class _InvestmentCard extends StatelessWidget {
+  final RecentInvestment item;
+
+  const _InvestmentCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: InvColors.navy,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: InvColors.navy.withOpacity(0.28),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: InvColors.gold, width: 1.5),
+                ),
+                child: const Icon(Icons.shopping_bag_outlined,
+                    color: InvColors.gold, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.3,
+                      ),
+                    ),
+                    Text(
+                      item.personName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: InvColors.cardSubtext,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(height: 1, color: InvColors.gold.withOpacity(0.35)),
+          const SizedBox(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.typeLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: InvColors.cardSubtext,
+                    ),
+                  ),
+                  Text(
+                    item.amount,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      color: InvColors.gold,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2ECC8C).withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  item.statusLabel,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: InvColors.mint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class SummaryColors {
+  static const Color gradientStart = Color(0xFF0F2A4A);
+  static const Color gradientMid = Color(0xFF1F4E8C);
+  static const Color gradientEnd = Color(0xFF2E6FBE);
+  static const Color savingsIcon = Color(0xFFC9B8FF);
+  static const Color collectionIcon = Color(0xFF8FD3FF);
+  static const Color investmentIcon = Color(0xFF9FE8C2);
+  static const Color remainingIcon = Color(0xFFFFD36A);
+}
+
+class HomeSummaryCard extends StatelessWidget {
+  final double totalSavings, totalCollection, totalInvestment, remainingDeposit;
+  final VoidCallback? onTapSavings, onTapCollection, onTapInvestment, onTapRemaining;
+  const HomeSummaryCard({super.key, required this.totalSavings, required this.totalCollection, required this.totalInvestment, required this.remainingDeposit, this.onTapSavings, this.onTapCollection, this.onTapInvestment, this.onTapRemaining});
+  String _fmt(double value) => '৳ ${NumberFormat('#,##0').format(value)}';
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [SummaryColors.gradientStart, SummaryColors.gradientMid, SummaryColors.gradientEnd]),
+      borderRadius: BorderRadius.circular(25),
+      boxShadow: [BoxShadow(color: SummaryColors.gradientStart.withOpacity(.3), blurRadius: 18, offset: const Offset(0, 9))],
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(25),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.account_balance_wallet_rounded, iconColor: SummaryColors.savingsIcon, label: 'মোট সঞ্চয়', amount: _fmt(totalSavings), onTap: onTapSavings)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.paid_rounded, iconColor: SummaryColors.collectionIcon, label: 'মোট আদায়', amount: _fmt(totalCollection), onTap: onTapCollection)),
+          ])),
+          Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 2), color: Colors.white.withOpacity(.18)),
+          Expanded(child: Column(children: [
+            Expanded(child: _SummaryCell(icon: Icons.trending_up_rounded, iconColor: SummaryColors.investmentIcon, label: 'মোট বিনিয়োগ', amount: _fmt(totalInvestment), onTap: onTapInvestment)),
+            const _SummaryDivider(),
+            Expanded(child: _SummaryCell(icon: Icons.savings_rounded, iconColor: SummaryColors.remainingIcon, label: 'অবশিষ্ট জমা', amount: _fmt(remainingDeposit), onTap: onTapRemaining)),
+          ])),
+        ])),
+      ),
+    ),
+  );
+}
+
+class _SummaryDivider extends StatelessWidget {
+  const _SummaryDivider();
+  @override
+  Widget build(BuildContext context) => Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 10), color: Colors.white.withOpacity(.14));
+}
+
+class _SummaryCell extends StatelessWidget {
+  final IconData icon; final Color iconColor; final String label, amount; final VoidCallback? onTap;
+  const _SummaryCell({required this.icon, required this.iconColor, required this.label, required this.amount, this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap, borderRadius: BorderRadius.circular(14),
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8), child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Icon(icon, color: iconColor, size: 15), const SizedBox(width: 5), Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11)))]),
+      const SizedBox(height: 4),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(amount, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700))),
+    ])),
+  );
+}
+
+class CollectionItem {
+  final String title; final double amount; final IconData icon; final Color color, tint; final VoidCallback? onTap;
+  const CollectionItem({required this.title, required this.amount, required this.icon, required this.color, required this.tint, this.onTap});
+}
+
+Future<void> showCollectionSheet(BuildContext context, {required List<CollectionItem> items}) => showModalBottomSheet<void>(
+  context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+  builder: (_) => _CollectionSheet(items: items),
+);
+
+class _CollectionSheet extends StatelessWidget {
+  final List<CollectionItem> items;
+  const _CollectionSheet({required this.items});
+  static const navy = Color(0xFF0B1F4A), muted = Color(0xFF65718A), bg = Color(0xFFF5F7FC), border = Color(0xFFE3E8F1);
+  String _money(double v) => '৳ ${NumberFormat('#,##0').format(v)}';
+  @override
+  Widget build(BuildContext context) {
+    final total = items.fold<double>(0, (sum, item) => sum + item.amount);
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .86),
+      decoration: const BoxDecoration(color: bg, borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      padding: EdgeInsets.fromLTRB(16, 9, 16, 18 + MediaQuery.of(context).padding.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: const Color(0xFFC7CFDD), borderRadius: BorderRadius.circular(5)))),
+        const SizedBox(height: 16),
+        Row(children: [
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('মোট আদায়', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: navy)), SizedBox(height: 3), Text('মডিউল অনুযায়ী আদায়ের বিবরণ', style: TextStyle(fontSize: 12, color: muted))])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('সর্বমোট', style: TextStyle(fontSize: 11, color: muted)), Text(_money(total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1F4E8C)))])
+        ]),
+        const SizedBox(height: 16),
+        Flexible(child: ListView.separated(shrinkWrap: true, itemCount: items.length, separatorBuilder: (_, __) => const SizedBox(height: 9), itemBuilder: (context, index) {
+          final item = items[index];
+          return Material(color: Colors.white, borderRadius: BorderRadius.circular(17), child: InkWell(
+            borderRadius: BorderRadius.circular(17), onTap: item.onTap == null ? null : () { Navigator.pop(context); item.onTap!(); },
+            child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13), decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: border)), child: Row(children: [
+              Container(width: 43, height: 43, decoration: BoxDecoration(color: item.tint, borderRadius: BorderRadius.circular(13)), child: Icon(item.icon, color: item.color, size: 22)),
+              const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(item.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: navy)), const SizedBox(height: 3), Text('সংগৃহীত অর্থ', style: TextStyle(fontSize: 11, color: muted))])),
+              Text(_money(item.amount), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: navy)), const SizedBox(width: 5), const Icon(Icons.chevron_right_rounded, color: Color(0xFF8994A8), size: 20),
+            ])),
+          ));
+        })),
+        const SizedBox(height: 13),
+        Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFFE7EFFB), borderRadius: BorderRadius.circular(14)), child: const Row(children: [Icon(Icons.info_outline_rounded, color: Color(0xFF1F4E8C), size: 18), SizedBox(width: 8), Expanded(child: Text('প্রতিটি খাতের পরিমাণ সফলভাবে সংরক্ষিত আদায়ের ভিত্তিতে দেখানো হয়েছে।', style: TextStyle(fontSize: 11, color: navy)))])),
+      ]),
+    );
+  }
+}
+
+
+// ==================== SMS কার্ড ডিজাইন রেফারেন্স (হেডার + ফুটার) ====================
+// নিচের সব ক্লাস শুধু নতুন SMS কার্ড ও ফুটার ডিজাইনের জন্য যোগ করা হয়েছে।
+// অন্য কোথাও এই নামগুলো ব্যবহৃত হয়নি, তাই বাকি কোডে কোনো প্রভাব পড়বে না।
+
+class _HeaderChatBubbleIcon extends StatelessWidget {
+  const _HeaderChatBubbleIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 36,
+      height: 34,
+      child: CustomPaint(
+        painter: _ChatBubblePainter(
+          bubbleColor: Colors.white,
+          dotColor: const Color(0xFF083B9E),
+          hasDots: true,
+        ),
+      ),
+    );
+  }
+}
+
+class _CreditChatIcon extends StatelessWidget {
+  const _CreditChatIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 42,
+      height: 40,
+      child: CustomPaint(
+        painter: _ChatBubblePainter(
+          bubbleColor: const Color(0xFF0B9E2B),
+          dotColor: Colors.white,
+          hasDots: true,
+        ),
+      ),
+    );
+  }
+}
+
+class _TemplateChatIcon extends StatelessWidget {
+  const _TemplateChatIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 42,
+      height: 40,
+      child: CustomPaint(
+        painter: _ChatBubblePainter(
+          bubbleColor: const Color(0xFF0B76E8),
+          dotColor: Colors.white,
+          hasDots: false,
+          hasLines: true,
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatBubblePainter extends CustomPainter {
+  final Color bubbleColor;
+  final Color dotColor;
+  final bool hasDots;
+  final bool hasLines;
+
+  _ChatBubblePainter({
+    required this.bubbleColor,
+    required this.dotColor,
+    this.hasDots = false,
+    this.hasLines = false,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = bubbleColor
+      ..style = PaintingStyle.fill;
+
+    final w = size.width;
+    final h = size.height;
+
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.06, h * 0.07, w * 0.88, h * 0.72),
+      Radius.circular(w * 0.22),
+    );
+    canvas.drawRRect(rect, paint);
+
+    // সম্পূর্ণ, মসৃণ (কমা আকৃতির) টেইল যাতে বাবলের সাথে বিচ্ছিন্ন না দেখায়।
+    final tailPath = Path()
+      ..moveTo(w * 0.22, h * 0.70)
+      ..quadraticBezierTo(w * 0.21, h * 0.86, w * 0.11, h * 0.97)
+      ..quadraticBezierTo(w * 0.30, h * 0.93, w * 0.40, h * 0.74)
+      ..close();
+    canvas.drawPath(tailPath, paint);
+
+    final innerPaint = Paint()
+      ..color = dotColor
+      ..style = PaintingStyle.fill;
+
+    if (hasDots) {
+      final cy = h * 0.43;
+      final r = w * 0.068;
+      final spacing = w * 0.18;
+      canvas.drawCircle(Offset(w * 0.5 - spacing, cy), r, innerPaint);
+      canvas.drawCircle(Offset(w * 0.5, cy), r, innerPaint);
+      canvas.drawCircle(Offset(w * 0.5 + spacing, cy), r, innerPaint);
+    } else if (hasLines) {
+      final linePaint = Paint()
+        ..color = dotColor
+        ..strokeWidth = h * 0.095
+        ..strokeCap = StrokeCap.round;
+
+      final startX = w * 0.24;
+      final endX = w * 0.76;
+      canvas.drawLine(
+        Offset(startX, h * 0.27),
+        Offset(endX, h * 0.27),
+        linePaint,
+      );
+      canvas.drawLine(
+        Offset(startX, h * 0.43),
+        Offset(endX, h * 0.43),
+        linePaint,
+      );
+      canvas.drawLine(
+        Offset(startX, h * 0.59),
+        Offset(w * 0.58, h * 0.59),
+        linePaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _MegaphoneIcon extends StatelessWidget {
+  const _MegaphoneIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 42,
+      child: CustomPaint(painter: _MegaphonePainter()),
+    );
+  }
+}
+
+class _MegaphonePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final orange = const Color(0xFFF57C00);
+    final paint = Paint()
+      ..color = orange
+      ..style = PaintingStyle.fill;
+
+    final w = size.width;
+    final h = size.height;
+
+    canvas.save();
+    canvas.translate(w * 0.42, h * 0.48);
+    canvas.rotate(0.22);
+
+    // Megaphone cone
+    final cone = Path()
+      ..moveTo(-w * 0.20, -h * 0.10)
+      ..lineTo(w * 0.18, -h * 0.26)
+      ..lineTo(w * 0.18, h * 0.26)
+      ..lineTo(-w * 0.20, h * 0.10)
+      ..close();
+    canvas.drawPath(cone, paint);
+
+    // Back cap
+    final cap = RRect.fromRectAndRadius(
+      Rect.fromLTWH(-w * 0.26, -h * 0.10, w * 0.08, h * 0.20),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(cap, paint);
+
+    // Handle
+    final handle = RRect.fromRectAndRadius(
+      Rect.fromLTWH(-w * 0.14, h * 0.10, w * 0.09, h * 0.22),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(handle, paint);
+
+    canvas.restore();
+
+    // Sound waves/sparks
+    final wavePaint = Paint()
+      ..color = orange
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    canvas.drawLine(
+      Offset(w * 0.72, h * 0.28),
+      Offset(w * 0.82, h * 0.18),
+      wavePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.78, h * 0.48),
+      Offset(w * 0.92, h * 0.46),
+      wavePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.74, h * 0.68),
+      Offset(w * 0.85, h * 0.78),
+      wavePaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _HistoryClockIcon extends StatelessWidget {
+  const _HistoryClockIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 42,
+      height: 42,
+      child: CustomPaint(painter: _HistoryClockPainter()),
+    );
+  }
+}
+
+class _HistoryClockPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final center = Offset(w * 0.52, h * 0.52);
+    final radius = w * 0.34;
+
+    final strokePaint = Paint()
+      ..color = const Color(0xFF1C3496)
+      ..strokeWidth = 3.8
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    // Circular arrow arc
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi * 0.70,
+      math.pi * 1.55,
+      false,
+      strokePaint,
+    );
+
+    // Arrowhead at left/top-left
+    final arrowPaint = Paint()
+      ..color = const Color(0xFF1C3496)
+      ..style = PaintingStyle.fill;
+
+    final arrowTip = Offset(
+      center.dx - radius * 0.78,
+      center.dy - radius * 0.48,
+    );
+
+    final arrowPath = Path()
+      ..moveTo(arrowTip.dx - 2, arrowTip.dy + 8)
+      ..lineTo(arrowTip.dx + 8, arrowTip.dy - 2)
+      ..lineTo(arrowTip.dx + 6, arrowTip.dy + 9)
+      ..close();
+    canvas.drawPath(arrowPath, arrowPaint);
+
+    // Clock hands
+    canvas.drawLine(
+      center,
+      Offset(center.dx, center.dy - radius * 0.52),
+      strokePaint,
+    );
+    canvas.drawLine(
+      center,
+      Offset(center.dx + radius * 0.42, center.dy + radius * 0.16),
+      strokePaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PriceTagIcon extends StatelessWidget {
+  const _PriceTagIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.rotate(
+      angle: -0.68,
+      child: const Icon(
+        Icons.local_offer,
+        color: Colors.white,
+        size: 18,
+      ),
+    );
+  }
+}
+
+class _SparksPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFF7A928)
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawLine(
+      Offset(size.width * 0.28, size.height * 0.08),
+      Offset(size.width * 0.26, size.height * 0.42),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(size.width * 0.56, size.height * 0.20),
+      Offset(size.width * 0.78, size.height * 0.10),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(size.width * 0.68, size.height * 0.50),
+      Offset(size.width * 0.94, size.height * 0.50),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+// পুরো হেডার-উইথ জুড়ে আঁকা হয় বলে নীল ব্যাজ ও তার পাশের হালকা নীল
+// swoosh দুটোই সম্পূর্ণ বাঁক নিয়ে শেষ হয়, মাঝপথে কাটা পড়ে না।
+class _HeaderBackgroundPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 1. হালকা নীল trailing swoosh (মূল ব্যাজের পেছনে/পরে)
+    final swooshPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF78B2F5), Color(0xFFD8EAFF)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(Rect.fromLTWH(w * 0.345, 0, w * 0.24, h));
+
+    final swooshPath = Path()
+      ..moveTo(w * 0.403, 0)
+      ..quadraticBezierTo(w * 0.477, h * 0.48, w * 0.546, h)
+      ..lineTo(w * 0.445, h)
+      ..quadraticBezierTo(w * 0.382, h * 0.50, w * 0.350, 0)
+      ..close();
+    canvas.drawPath(swooshPath, swooshPaint);
+
+    // 2. মূল গাঢ় নীল S-curve ব্যাজ
+    final bluePaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF0A4BB8), Color(0xFF05276B)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(Rect.fromLTWH(0, 0, w * 0.55, h));
+
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(w * 0.392, 0)
+      ..quadraticBezierTo(w * 0.456, h * 0.42, w * 0.514, h)
+      ..lineTo(0, h)
+      ..close();
+
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(0, 0, w, h),
+        topLeft: const Radius.circular(26),
+      ),
+    );
+    canvas.drawPath(path, bluePaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _DiamondLogoIcon extends StatelessWidget {
+  const _DiamondLogoIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 18,
+      height: 18,
+      child: CustomPaint(painter: _DiamondPainter()),
+    );
+  }
+}
+
+class _DiamondPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final center = Offset(w / 2, h / 2);
+
+    final outerPaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+
+    final outerPath = Path()
+      ..moveTo(center.dx, 1)
+      ..lineTo(w - 1, center.dy)
+      ..lineTo(center.dx, h - 1)
+      ..lineTo(1, center.dy)
+      ..close();
+    canvas.drawPath(outerPath, outerPaint);
+
+    final innerPaint = Paint()
+      ..color = const Color(0xFF5CA2FF)
+      ..style = PaintingStyle.fill;
+
+    final innerPath = Path()
+      ..moveTo(center.dx, h * 0.30)
+      ..lineTo(w * 0.70, center.dy)
+      ..lineTo(center.dx, h * 0.70)
+      ..lineTo(w * 0.30, center.dy)
+      ..close();
+    canvas.drawPath(innerPath, innerPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+// নতুন ওয়েভি নেভি ফুটার — সব লেয়ার একদম নিচ পর্যন্ত fill হয়, কোনো ফাঁক থাকে না।
+class _FooterWavePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 1. পেছনের উজ্জ্বল নীল ওয়েভ
+    final backPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF0D68D8), Color(0xFF0A55C4)],
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+
+    final backPath = Path()
+      ..moveTo(0, h * 0.30)
+      ..quadraticBezierTo(w * 0.22, h * 0.12, w * 0.46, h * 0.20)
+      ..quadraticBezierTo(w * 0.75, h * 0.10, w, h * 0.08)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(backPath, backPaint);
+
+    // 2. মূল গাঢ় নেভি ব্যান্ড
+    final frontPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF072D6E), Color(0xFF041A46)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+
+    final frontPath = Path()
+      ..moveTo(0, h * 0.34)
+      ..quadraticBezierTo(w * 0.16, h * 0.20, w * 0.40, h * 0.27)
+      ..quadraticBezierTo(w * 0.70, h * 0.36, w, h * 0.22)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(frontPath, frontPaint);
+
+    // 3. একদম নিচের উজ্জ্বল নীল rim
+    final bottomBluePaint = Paint()..color = const Color(0xFF0B63D6);
+    final bottomPath = Path()
+      ..moveTo(0, h * 0.82)
+      ..quadraticBezierTo(w * 0.18, h * 0.70, w * 0.44, h * 0.77)
+      ..quadraticBezierTo(w * 0.75, h * 0.86, w, h * 0.70)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(bottomPath, bottomBluePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// নতুন "অ্যাপ ফুটার" — ডিজাইন রেফারেন্সের ওয়েভি নেভি ব্যানার।
+/// HomeContentState-এর build()-এর একদম শেষে (পুরনো সাধারণ টেক্সট ফুটারের
+/// জায়গায়) বসানো হয়েছে।
+class AppFooterWave extends StatelessWidget {
+  const AppFooterWave({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 146,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(painter: _FooterWavePainter()),
+          ),
+          Positioned(
+            top: 46,
+            left: 18,
+            right: 18,
+            child: Column(
+              children: [
+                Row(
+                  children: const [
+                    Expanded(
+                      child: Divider(color: Colors.white70, thickness: 1),
+                    ),
+                    SizedBox(width: 12),
+                    Text(
+                      '© 2026 বিনিয়োগ উদ্যোক্তা',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Divider(color: Colors.white70, thickness: 1),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 9),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(width: 74, height: 1.1, color: Colors.white70),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: _DiamondLogoIcon(),
+                    ),
+                    Container(width: 74, height: 1.1, color: Colors.white70),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
