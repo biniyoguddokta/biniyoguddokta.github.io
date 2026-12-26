@@ -199,6 +199,7 @@ class PdfDocumentService {
           'হিসাবের ধরন',
           'প্রতিবেদন তারিখ',
           'মোট জমা',
+          'মোট খরচ',
           'মোট উত্তোলন',
           'মোট ব্যয়',
           'মোট আয়',
@@ -259,9 +260,12 @@ class PdfDocumentService {
         : m('হিসাবের ধরন');
 
     final totalDeposit = m('মোট জমা');
-    final totalWithdraw = meta.containsKey('মোট উত্তোলন')
-        ? m('মোট উত্তোলন')
-        : m('মোট ব্যয়');
+    // স্টেটমেন্টে এখন 'মোট খরচ' দেখানো হয়; পুরনো 'মোট উত্তোলন'/'মোট ব্যয়'ও পড়া হয়
+    final totalWithdraw = meta.containsKey('মোট খরচ')
+        ? m('মোট খরচ')
+        : (meta.containsKey('মোট উত্তোলন')
+            ? m('মোট উত্তোলন')
+            : m('মোট ব্যয়'));
     final balance = meta.containsKey('বর্তমান ব্যালেন্স')
         ? m('বর্তমান ব্যালেন্স')
         : m('নিট (জমা + আয় - ব্যয়)');
@@ -406,14 +410,14 @@ class PdfDocumentService {
 
     final sumWidgets = <pw.Widget>[
       await summaryLine('মোট জমা', totalDeposit),
-      await summaryLine('মোট উত্তোলন', totalWithdraw),
+      await summaryLine('মোট খরচ', totalWithdraw),
       await summaryLine('বর্তমান ব্যালেন্স', balance, bold: true),
     ];
 
     // Table header labels as raster
     final hDate = await t('তারিখ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
     final hDesc = await t('বিবরণ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 150);
-    final hOut = await t('উত্তোলন (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
+    final hOut = await t('খরচ (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
     final hIn = await t('জমা (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
     final hBal = await t('ব্যালেন্স (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 80);
 
