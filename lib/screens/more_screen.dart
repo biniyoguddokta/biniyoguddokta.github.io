@@ -767,14 +767,7 @@ class _MoreScreenState extends State<MoreScreen> {
   }
 
   Future<void> _downloadStatement({required bool organization}) async {
-    if (organization && !_isAdmin) {
-      _showMessage(
-        'সম্পূর্ণ সংগঠনের হিসাব শুধু অ্যাডমিন ডাউনলোড করতে পারবেন।',
-        isError: true,
-      );
-      return;
-    }
-
+    // সদস্য ও অ্যাডমিন — উভয়েই সম্পূর্ণ সংগঠনের হিসাব ডাউনলোড করতে পারবে
     final all = organization
         ? await ApiService.getTransactions()
         : myTransactions;
