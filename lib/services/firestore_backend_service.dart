@@ -5,6 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Firestore data gateway. Imported legacy_* collections are read-only source
 /// snapshots; all new writes go to canonical collections.
+///
+/// NOTE: addMember এখন legacy_members কালেকশনে রাইট করে (ব্যবহারকারীর
+/// অনুরোধে)। বাকি সব রিড/ডুপ্লিকেট-চেক/ডিলিট/আপডেট লজিক আগের মতোই
+/// দুই কালেকশন (members + legacy_members) হ্যান্ডেল করে।
 class FirestoreBackendService {
   FirestoreBackendService._();
 
@@ -21,7 +25,7 @@ class FirestoreBackendService {
   };
 
   static const Map<String, String> _writeCollections = {
-    'addMember': 'members',
+    'addMember': 'legacy_members', // ← পরিবর্তিত: আগে ছিল 'members'
     'addTransaction': 'transactions',
     'addInvestment': 'investments',
     'addMeeting': 'meetings',
