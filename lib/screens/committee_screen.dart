@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -28,6 +30,25 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
     '—',
     'none',
     'null',
+  };
+
+  /// পদ অনুযায়ী ডিফল্ট ক্রম (যদি ম্যানুয়াল order না থাকে)
+  static const Map<String, int> _designationPriority = {
+    'সভাপতি': 1,
+    'সহ-সভাপতি': 2,
+    'সাধারণ সম্পাদক': 3,
+    'সহ-সাধারণ সম্পাদক': 4,
+    'সাংগঠনিক সম্পাদক': 5,
+    'কোষাধ্যক্ষ': 6,
+    'সহ-কোষাধ্যক্ষ': 7,
+    'প্রচার সম্পাদক': 8,
+    'দপ্তর সম্পাদক': 9,
+    'অর্থ সম্পাদক': 10,
+    'ক্রীড়া সম্পাদক': 11,
+    'সাংস্কৃতিক সম্পাদক': 12,
+    'উপদেষ্টা': 13,
+    'পরিচালক': 14,
+    'কার্যকরী সদস্য': 15,
   };
 
   static const List<String> _designationOptions = <String>[
@@ -79,7 +100,14 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
           }
         }
       }
-      // নাম অনুযায়ী সাজানো
+
+      // "মোঃ সোয়ান ইসলাম" নামটি বাদ দেওয়া হচ্ছে
+      list.removeWhere((m) {
+        final n = _name(m).trim();
+        return n.contains('সোয়ান ইসলাম') || n.contains('মোঃ সোয়ান ইসলাম');
+      });
+
+      // নাম অনুযায়ী সাজানো (ক্রম থাকলে পরে _committee-তে আবার সাজানো হবে)
       list.sort((a, b) => _name(a).compareTo(_name(b)));
       if (!mounted) return;
       setState(() {
@@ -150,20 +178,64 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
         'মোবাইল',
       ]);
 
+  /// প্রোফাইলের ছবি — Firestore-এ base64 (`profilePic`) বা URL যেকোনোটি হতে পারে
+  String _photo(Map<String, dynamic> data) => _text(data, [
+        'profilePic',
+        'ProfilePicUrl',
+        'profilePicUrl',
+        'ProfilePic',
+        'photoUrl',
+        'photoURL',
+        'photo',
+        'Photo',
+        'image',
+        'Image',
+        'profileImage',
+        'avatar',
+        'ছবি',
+        'প্রোফাইল ছবি',
+      ]);
+
+  int _order(Map<String, dynamic> data) {
+    final raw = _text(data, [
+      'order',
+      'Order',
+      'serial',
+      'Serial',
+      'ক্রম',
+      'নং',
+    ]);
+    return int.tryParse(raw) ?? 0;
+  }
+
   String _memberKey(Map<String, dynamic> data) {
     final phone = _phone(data);
     if (phone.isNotEmpty) return 'p_$phone';
-    final id = (data['id'] ?? data['ID'] ?? data['MemberID'] ?? data['memberId'] ?? '')
+    final id = (data['id'] ??
+            data['ID'] ??
+            data['MemberID'] ??
+            data['memberId'] ??
+            '')
         .toString();
     if (id.isNotEmpty) return 'i_$id';
     return 'n_${_name(data)}';
   }
 
-  List<Map<String, dynamic>> get _committee =>
-      _allMembers.where(_hasPosition).toList();
-
-  List<Map<String, dynamic>> get _unassigned =>
-      _allMembers.where((m) => !_hasPosition(m)).toList();
+  List<Map<String, dynamic>> get _committee {
+    final list = _allMembers.where(_hasPosition).toList();
+    list.sort((a, b) {
+      final oa = _order(a);
+      final ob = _order(b);
+      if (oa > 0 && ob > 0 && oa != ob) return oa.compareTo(ob);
+      if (oa > 0 && ob == 0) return -1;
+      if (oa == 0 && ob > 0) return 1;
+      final pa = _designationPriority[_designation(a)] ?? 99;
+      final pb = _designationPriority[_designation(b)] ?? 99;
+      if (pa != pb) return pa.compareTo(pb);
+      return _name(a).compareTo(_name(b));
+    });
+    return list;
+  }
 
   Future<String?> _pickRole() async {
     final controller = TextEditingController();
@@ -267,7 +339,6 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
     }
 
     final selected = <String>{};
-    // আগে থেকে এই পদে থাকাদের প্রি-সিলেক্ট
     for (final m in _allMembers) {
       if (_designation(m) == role) {
         selected.add(_memberKey(m));
@@ -330,11 +401,18 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                               final key = _memberKey(data);
                               final name = _name(data);
                               final phone = _phone(data);
+                              final photo = _photo(data);
                               final currentRole = _designation(data);
                               return CheckboxListTile(
                                 value: selected.contains(key),
                                 controlAffinity:
                                     ListTileControlAffinity.leading,
+                                secondary: _buildAvatar(
+                                  photo: photo,
+                                  name: name,
+                                  bgColor: _navy,
+                                  radius: 18,
+                                ),
                                 title: Text(
                                   name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
                                 ),
@@ -401,7 +479,6 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
           final status = (result['status'] ?? '').toString().toLowerCase();
           if (status == 'success') {
             ok++;
-            // লোকাল আপডেট
             m['designation'] = role;
             m['Designation'] = role;
             m['position'] = role;
@@ -414,7 +491,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
         }
       }
       if (!mounted) return;
-      setState(() {}); // UI রিফ্রেশ
+      setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -433,6 +510,158 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
           content: Text('পদবি আপডেট হয়নি: $error'),
           backgroundColor: Colors.red,
         ),
+      );
+    }
+  }
+
+  /// কমিটির ক্রম (১, ২, ৩...) সেভ করা
+  Future<void> _saveOrder(List<Map<String, dynamic>> ordered) async {
+    for (var i = 0; i < ordered.length; i++) {
+      final m = ordered[i];
+      final serial = i + 1;
+      m['order'] = serial;
+      m['Order'] = serial;
+      m['serial'] = serial;
+      m['Serial'] = serial;
+      final phone = _phone(m);
+      if (phone.isNotEmpty) {
+        try {
+          await ApiService.updateOrder(phone: phone, order: serial);
+        } catch (_) {}
+      }
+    }
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _moveCommitteeMember(int index, int delta) async {
+    final list = List<Map<String, dynamic>>.from(_committee);
+    final target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    final item = list.removeAt(index);
+    list.insert(target, item);
+    await _saveOrder(list);
+  }
+
+  Future<void> _manageOrderDialog() async {
+    if (!_isAdmin) return;
+    final temp = List<Map<String, dynamic>>.from(_committee);
+    if (temp.isEmpty) return;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          return AlertDialog(
+            title: const Text('সদস্যদের ক্রম নির্ধারণ করুন'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 380,
+              child: Column(
+                children: [
+                  const Text(
+                    'উপরে-নিচে সাজিয়ে ১ নম্বর, ২ নম্বর... নির্ধারণ করুন',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      itemCount: temp.length,
+                      onReorder: (oldIndex, newIndex) {
+                        setDialogState(() {
+                          if (newIndex > oldIndex) newIndex -= 1;
+                          final item = temp.removeAt(oldIndex);
+                          temp.insert(newIndex, item);
+                        });
+                      },
+                      itemBuilder: (_, i) {
+                        final m = temp[i];
+                        return ListTile(
+                          key: ValueKey(_memberKey(m)),
+                          leading: CircleAvatar(
+                            radius: 15,
+                            backgroundColor: _navy,
+                            child: Text(
+                              '${i + 1}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          title: Text(_name(m)),
+                          subtitle: Text(_designation(m)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.keyboard_arrow_up,
+                                  size: 20,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: i == 0
+                                    ? null
+                                    : () {
+                                        setDialogState(() {
+                                          final item = temp.removeAt(i);
+                                          temp.insert(i - 1, item);
+                                        });
+                                      },
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.keyboard_arrow_down,
+                                  size: 20,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: i == temp.length - 1
+                                    ? null
+                                    : () {
+                                        setDialogState(() {
+                                          final item = temp.removeAt(i);
+                                          temp.insert(i + 1, item);
+                                        });
+                                      },
+                              ),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: const Padding(
+                                  padding: EdgeInsets.all(6),
+                                  child: Icon(Icons.drag_handle),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('বাতিল'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('সেভ করুন'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (saved == true) {
+      await _saveOrder(temp);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ক্রম সফলভাবে সেভ হয়েছে।')),
       );
     }
   }
@@ -567,14 +796,57 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
     }
   }
 
+  Widget _buildAvatar({
+    required String photo,
+    required String name,
+    required Color bgColor,
+    double radius = 22,
+  }) {
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: bgColor,
+      child: ClipOval(
+        child: _buildMemberPhoto(
+          photo: photo,
+          name: name,
+          size: radius * 2,
+          fallbackBg: bgColor,
+        ),
+      ),
+    );
+  }
+
+  void _openProfile(Map<String, dynamic> member) {
+    final committee = _committee;
+    int? serial;
+    for (var i = 0; i < committee.length; i++) {
+      if (_memberKey(committee[i]) == _memberKey(member)) {
+        serial = i + 1;
+        break;
+      }
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CommitteeMemberProfileScreen(
+          member: Map<String, dynamic>.from(member),
+          designation: _designation(member),
+          serial: serial,
+        ),
+      ),
+    );
+  }
+
   Widget _memberTile(
     Map<String, dynamic> data, {
     required bool committeeMember,
+    int? serial,
+    int? committeeIndex,
   }) {
     final name = _name(data);
     final designation = _designation(data);
     final phone = _phone(data);
-    final initial = name.isEmpty ? '?' : name.characters.first;
+    final photo = _photo(data);
+    final totalCommittee = _committee.length;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -590,40 +862,99 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        leading: CircleAvatar(
-          backgroundColor: committeeMember ? _navy : Colors.grey.shade400,
-          child: Text(
-            initial,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
+        leading: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            _buildAvatar(
+              photo: photo,
+              name: name,
+              bgColor: committeeMember ? _navy : Colors.grey.shade400,
+            ),
+            if (committeeMember && serial != null)
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: Container(
+                  padding: const EdgeInsets.all(3.5),
+                  decoration: BoxDecoration(
+                    color: _gold,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(
+                    '$serial',
+                    style: const TextStyle(
+                      color: _navy,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        title: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _openProfile(data),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: _navy,
+                decoration: TextDecoration.underline,
+                decorationStyle: TextDecorationStyle.dotted,
+              ),
             ),
           ),
-        ),
-        title: Text(
-          name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
-          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
           committeeMember
               ? designation
               : (phone.isNotEmpty ? phone : 'পদ নির্ধারণ হয়নি'),
           style: TextStyle(
-            color: committeeMember ? const Color(0xFF9A741E) : Colors.grey[600],
+            color: committeeMember
+                ? const Color(0xFF9A741E)
+                : Colors.grey[600],
             fontWeight: committeeMember ? FontWeight.w600 : FontWeight.normal,
           ),
         ),
         trailing: _isAdmin
-            ? IconButton(
-                tooltip:
-                    committeeMember ? 'পদবি পরিবর্তন' : 'কমিটির পদ দিন',
-                onPressed: () => _editDesignation(data),
-                icon: Icon(
-                  committeeMember
-                      ? Icons.edit_rounded
-                      : Icons.add_circle_outline,
-                  color: _navy,
-                ),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (committeeMember && committeeIndex != null) ...[
+                    IconButton(
+                      tooltip: 'উপরে নিন',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 20,
+                      onPressed: committeeIndex == 0
+                          ? null
+                          : () => _moveCommitteeMember(committeeIndex, -1),
+                      icon: const Icon(Icons.keyboard_arrow_up),
+                    ),
+                    IconButton(
+                      tooltip: 'নিচে নিন',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 20,
+                      onPressed: committeeIndex == totalCommittee - 1
+                          ? null
+                          : () => _moveCommitteeMember(committeeIndex, 1),
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: committeeMember ? 'পদবি পরিবর্তন' : 'কমিটির পদ দিন',
+                    onPressed: () => _editDesignation(data),
+                    icon: Icon(
+                      committeeMember
+                          ? Icons.edit_rounded
+                          : Icons.add_circle_outline,
+                      color: _navy,
+                    ),
+                  ),
+                ],
               )
             : null,
       ),
@@ -645,8 +976,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
               ),
             ),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: const Color(0xFFEAF0F7),
                 borderRadius: BorderRadius.circular(20),
@@ -668,7 +998,6 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final committee = _committee;
-    final unassigned = _unassigned;
 
     return Scaffold(
       backgroundColor:
@@ -721,7 +1050,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                     children: [
                       if (_isAdmin)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.only(bottom: 10),
                           child: SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
@@ -740,6 +1069,30 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                                   borderRadius: BorderRadius.circular(13),
                                 ),
                                 elevation: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_isAdmin && committee.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _manageOrderDialog,
+                              icon: const Icon(Icons.format_list_numbered),
+                              label: const Text(
+                                'সদস্যদের ক্রম নির্ধারণ করুন (১, ২, ৩...)',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _navy,
+                                side: const BorderSide(color: _navy),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
                               ),
                             ),
                           ),
@@ -775,8 +1128,7 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                                 : 'এখনো কোনো সদস্যকে কমিটির পদ দেওয়া হয়নি।',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color:
-                                  isDark ? Colors.white70 : Colors.black54,
+                              color: isDark ? Colors.white70 : Colors.black54,
                               height: 1.5,
                             ),
                           ),
@@ -786,33 +1138,225 @@ class _CommitteeScreenState extends State<CommitteeScreen> {
                           'কমিটির দায়িত্বপ্রাপ্ত সদস্য',
                           committee.length,
                         ),
-                        ...committee.map(
-                          (m) =>
-                              _memberTile(m, committeeMember: true),
-                        ),
-                      ],
-                      // অ্যাডমিন: সব সদস্য দেখে পদ দিতে পারবে
-                      if (_isAdmin) ...[
-                        _sectionLabel(
-                          'সাধারণ সদস্য — পদ নির্ধারণ করুন',
-                          unassigned.length,
-                        ),
-                        if (unassigned.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Text(
-                              'সব সদস্যের পদ নির্ধারণ করা হয়েছে।',
-                            ),
-                          )
-                        else
-                          ...unassigned.map(
-                            (m) =>
-                                _memberTile(m, committeeMember: false),
-                          ),
+                        ...List.generate(committee.length, (index) {
+                          final m = committee[index];
+                          return _memberTile(
+                            m,
+                            committeeMember: true,
+                            serial: index + 1,
+                            committeeIndex: index,
+                          );
+                        }),
                       ],
                     ],
                   ),
                 ),
+    );
+  }
+}
+
+/// প্রোফাইল ছবি রেন্ডারার — base64 ও URL দুটোই সাপোর্ট করে
+Widget _buildMemberPhoto({
+  required String photo,
+  required String name,
+  required double size,
+  required Color fallbackBg,
+}) {
+  final trimmed = photo.trim();
+  final initial = name.isEmpty ? '?' : name.characters.first;
+
+  Widget fallback() => Container(
+        width: size,
+        height: size,
+        color: fallbackBg,
+        alignment: Alignment.center,
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+            fontSize: size * 0.38,
+          ),
+        ),
+      );
+
+  if (trimmed.isEmpty) return fallback();
+
+  final lower = trimmed.toLowerCase();
+
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    return Image.network(
+      trimmed,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback(),
+    );
+  }
+
+  var raw = trimmed;
+  if (lower.startsWith('data:')) {
+    final comma = raw.indexOf(',');
+    if (comma != -1) raw = raw.substring(comma + 1);
+  }
+
+  try {
+    final bytes = base64Decode(raw);
+    if (bytes.isEmpty) return fallback();
+    return Image.memory(
+      bytes,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback(),
+    );
+  } catch (_) {
+    return fallback();
+  }
+}
+
+/// সদস্যের প্রোফাইল পেজ
+class CommitteeMemberProfileScreen extends StatelessWidget {
+  final Map<String, dynamic> member;
+  final String designation;
+  final int? serial;
+
+  const CommitteeMemberProfileScreen({
+    super.key,
+    required this.member,
+    required this.designation,
+    this.serial,
+  });
+
+  String _text(List<String> keys) {
+    for (final key in keys) {
+      final value = member[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        return value.toString().trim();
+      }
+    }
+    return '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _text(['name', 'Name', 'memberName', 'সদস্যের নাম']);
+    final phone = _text(['phone', 'Phone', 'mobile', 'Mobile', 'মোবাইল']);
+    final photo = _text([
+      'profilePic',
+      'ProfilePicUrl',
+      'profilePicUrl',
+      'ProfilePic',
+      'photoUrl',
+      'photoURL',
+      'photo',
+      'Photo',
+      'image',
+      'Image',
+      'profileImage',
+      'avatar',
+      'ছবি',
+      'প্রোফাইল ছবি',
+    ]);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF3F5F8),
+      appBar: AppBar(
+        title: const Text('সদস্যের প্রোফাইল'),
+        backgroundColor: const Color(0xFF142F52),
+        foregroundColor: Colors.white,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Center(
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 55,
+                backgroundColor: const Color(0xFF142F52),
+                child: ClipOval(
+                  child: _buildMemberPhoto(
+                    photo: photo,
+                    name: name,
+                    size: 110,
+                    fallbackBg: const Color(0xFF142F52),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                name.isEmpty ? 'নাম পাওয়া যায়নি' : name,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF142F52),
+                ),
+              ),
+              if (designation.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD6B15E).withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    designation,
+                    style: const TextStyle(
+                      color: Color(0xFF9A741E),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 24),
+              Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: Colors.grey.shade200),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    children: [
+                      if (phone.isNotEmpty)
+                        ListTile(
+                          leading: const Icon(
+                            Icons.phone,
+                            color: Color(0xFF142F52),
+                          ),
+                          title: const Text('মোবাইল নম্বর'),
+                          subtitle: Text(phone),
+                        ),
+                      if (serial != null)
+                        ListTile(
+                          leading: const Icon(
+                            Icons.format_list_numbered,
+                            color: Color(0xFF142F52),
+                          ),
+                          title: const Text('কমিটিতে ক্রম'),
+                          subtitle: Text('$serial নম্বর'),
+                        ),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.badge_outlined,
+                          color: Color(0xFF142F52),
+                        ),
+                        title: const Text('পদবি'),
+                        subtitle: Text(
+                          designation.isEmpty ? 'সাধারণ সদস্য' : designation,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
