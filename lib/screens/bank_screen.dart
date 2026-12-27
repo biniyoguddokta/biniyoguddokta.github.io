@@ -359,9 +359,9 @@ class _BankScreenState extends State<BankScreen> {
                     crossAxisCount: 4,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 10,
+                    mainAxisSpacing: 12,
                     crossAxisSpacing: 10,
-                    childAspectRatio: 0.85,
+                    childAspectRatio: 0.68,
                     children: [
                       _buildProviderTile("বিকাশ", "ব", const Color(0xFFE0115F), totalMFS, isDark,
                           onTap: () => _openMFSDetail("বিকাশ", const Color(0xFFE0115F))),
@@ -386,9 +386,9 @@ class _BankScreenState extends State<BankScreen> {
                     crossAxisCount: 3,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 10,
+                    mainAxisSpacing: 12,
                     crossAxisSpacing: 10,
-                    childAspectRatio: 0.95,
+                    childAspectRatio: 0.72,
                     children: [
                       _buildProviderTile(_dutchBangla, "ড", const Color(0xFF133C8B),
                           _bankBalanceFor(_dutchBangla), isDark,
@@ -477,7 +477,8 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   // লোগো: আপলোড করা ছবি থাকলে ছবি, না থাকলে initial badge
-  Widget _buildLogo(String name, String initial, Color color, {double size = 56}) {
+  // সাইজ গ্রিড সেলের ভিতরে মাপসই — উপচে না পড়ে
+  Widget _buildLogo(String name, String initial, Color color, {double size = 48}) {
     final data = _logoData[name];
     if (data != null && data.isNotEmpty) {
       try {
@@ -485,17 +486,17 @@ class _BankScreenState extends State<BankScreen> {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
-                color: color.withOpacity(0.25),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
+                color: color.withOpacity(0.22),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             child: Image.memory(
               base64Decode(data),
               width: size,
@@ -504,9 +505,7 @@ class _BankScreenState extends State<BankScreen> {
             ),
           ),
         );
-      } catch (_) {
-        // নষ্ট/অচেনা ডেটা হলে নিচের initial badge দেখানো হবে
-      }
+      } catch (_) {}
     }
     return Container(
       width: size,
@@ -515,14 +514,14 @@ class _BankScreenState extends State<BankScreen> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [color, color.withOpacity(0.75)],
+          colors: [color, color.withOpacity(0.78)],
         ),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: color.withOpacity(0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
+            color: color.withOpacity(0.25),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -532,7 +531,7 @@ class _BankScreenState extends State<BankScreen> {
         style: TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.bold,
-          fontSize: size * 0.38,
+          fontSize: size * 0.36,
         ),
       ),
     );
@@ -547,92 +546,107 @@ class _BankScreenState extends State<BankScreen> {
         : (isDark ? Colors.grey[500]! : Colors.grey[500]!);
 
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       onLongPress: () => _showLogoOptions(name),
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+            height: double.infinity,
+            padding: const EdgeInsets.fromLTRB(6, 12, 6, 10),
             decoration: BoxDecoration(
-              color: isDark ? Colors.grey[850] : Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
               border: isDutch
-                  ? Border.all(color: color.withOpacity(0.45), width: 1.4)
-                  : null,
+                  ? Border.all(color: color.withOpacity(0.5), width: 1.5)
+                  : Border.all(
+                      color: isDark
+                          ? Colors.white.withOpacity(0.06)
+                          : const Color(0xFFE8ECF2),
+                    ),
               boxShadow: [
                 BoxShadow(
                   color: isDutch
-                      ? color.withOpacity(0.18)
-                      : Colors.black.withOpacity(0.06),
-                  blurRadius: isDutch ? 12 : 6,
-                  offset: const Offset(0, 4),
+                      ? color.withOpacity(0.16)
+                      : Colors.black.withOpacity(0.05),
+                  blurRadius: isDutch ? 10 : 5,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // লোগো বড় — ডাচ-বাংলার জন্য একটু বেশি
-                _buildLogo(name, initial, color, size: isDutch ? 64 : 56),
-                const SizedBox(height: 10),
+                _buildLogo(name, initial, color, size: isDutch ? 52 : 46),
+                const SizedBox(height: 8),
                 Text(
                   name,
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : Colors.black87,
-                    height: 1.2,
+                    height: 1.15,
+                    color: isDark ? Colors.white : const Color(0xFF1A2333),
                   ),
                 ),
                 const SizedBox(height: 6),
-                // অবশিষ্ট এমাউন্ট — ব্যাংকের কালারে, বোল্ড
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: balance > 0
-                        ? color.withOpacity(isDark ? 0.22 : 0.12)
-                        : (isDark
-                            ? Colors.white.withOpacity(0.06)
-                            : Colors.grey.withOpacity(0.08)),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    "৳ ${balance.toStringAsFixed(0)}",
-                    style: TextStyle(
-                      fontSize: isDutch ? 14 : 12,
-                      fontWeight: FontWeight.w800,
-                      color: amountColor,
-                      letterSpacing: 0.2,
+                // অবশিষ্ট এমাউন্ট — রঙিন পিল, গ্রিডের ভিতরেই
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: balance > 0
+                          ? color.withOpacity(isDark ? 0.25 : 0.12)
+                          : (isDark
+                              ? Colors.white.withOpacity(0.06)
+                              : const Color(0xFFF0F2F5)),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      "৳ ${balance.toStringAsFixed(0)}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: isDutch ? 12 : 11,
+                        fontWeight: FontWeight.w800,
+                        color: amountColor,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          // লোগো আপলোডের ছোট ক্যামেরা বাটন
           Positioned(
-            top: 4,
-            right: 4,
+            top: 3,
+            right: 3,
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => _showLogoOptions(name),
               child: Container(
-                padding: const EdgeInsets.all(5),
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: isDark
-                      ? Colors.black.withOpacity(0.35)
-                      : Colors.white.withOpacity(0.9),
+                      ? Colors.black.withOpacity(0.4)
+                      : Colors.white.withOpacity(0.92),
                   shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 3,
+                    ),
+                  ],
                 ),
                 child: Icon(
                   Icons.camera_alt,
-                  size: 13,
+                  size: 12,
                   color: isDark ? Colors.grey[300] : Colors.grey[600],
                 ),
               ),
