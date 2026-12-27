@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -650,6 +649,16 @@ class ApiService {
       _postData('updateDesignation', {
         'phone': phone,
         'designation': designation,
+      });
+
+  /// কমিটির সদস্যদের ক্রম (১, ২, ৩...) সেভ করার জন্য
+  static Future<Map<String, dynamic>> updateOrder({
+    required String phone,
+    required int order,
+  }) =>
+      _postData('updateOrder', {
+        'phone': phone,
+        'order': order.toString(),
       });
 
   static Future<Map<String, dynamic>> deleteMember({required String phone}) =>
