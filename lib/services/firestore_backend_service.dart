@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -271,7 +270,7 @@ class FirestoreBackendService {
             return doc.reference;
           }
         }
-        // doc id কখনো ফোন হয়
+        // doc id কখনো ফোন হয়
         if (variants.contains(doc.id) ||
             variants.contains(_digitsOnly(doc.id))) {
           return doc.reference;
@@ -830,6 +829,7 @@ class FirestoreBackendService {
 
     if (action == 'updateRole' ||
         action == 'updateDesignation' ||
+        action == 'updateOrder' ||
         action == 'updatePin' ||
         action == 'updateProfilePic' ||
         action == 'updateMemberProfile') {
@@ -870,6 +870,16 @@ class FirestoreBackendService {
         patch['Designation'] = data['designation'];
       }
 
+      // কমিটির সদস্যদের ক্রম (১, ২, ৩...) সেভ
+      if (action == 'updateOrder') {
+        final orderVal =
+            int.tryParse((data['order'] ?? '0').toString().trim()) ?? 0;
+        patch['order'] = orderVal;
+        patch['Order'] = orderVal;
+        patch['serial'] = orderVal;
+        patch['Serial'] = orderVal;
+      }
+
       if (action == 'updateProfilePic' ||
           action == 'updateMemberProfile') {
         final image = (data['base64'] ?? '').toString();
@@ -896,7 +906,7 @@ class FirestoreBackendService {
           final wa = (data['whatsappLink'] ?? '').toString().trim();
           final fb = (data['facebookLink'] ?? '').toString().trim();
           final ms = (data['messengerLink'] ?? '').toString().trim();
-          // Telegram UI — googleLink-এও রাখা হয় পুরনো ডেটার সাথে সামঞ্জস্যের জন্য
+          // Telegram UI — googleLink-এও রাখা হয় পুরনো ডেটার সাথে সামঞ্জস্যের জন্য
           final telegram = (data['telegramLink'] ?? data['googleLink'] ?? '')
               .toString()
               .trim();
@@ -1514,7 +1524,7 @@ class FirestoreBackendService {
       record['updatedBy'] = uid;
       record['updatedAt'] = FieldValue.serverTimestamp();
 
-      // কিস্তি চুক্তি: camelCase + PascalCase দুটোই রাখা — হোম/বিনিয়োগ একইভাবে পড়বে
+      // কিস্তি চুক্তি: camelCase + PascalCase দুটোই রাখা — হোম/বিনিয়োগ একইভাবে পড়বে
       if (action == 'installmentSaveContract') {
         void both(String camel, String pascal, dynamic value) {
           if (value == null) return;
