@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -29,11 +30,10 @@ class _BankScreenState extends State<BankScreen> {
   bool isLoading = true;
   double totalBank = 0.0;
   double totalMFS = 0.0;
-  List<dynamic> bankTransactions = [];
   List<dynamic> bankOnlyTransactions = [];
   List<dynamic> mfsOnlyTransactions = [];
 
-  bool showAllTransactions = false;
+  bool _isAdmin = false;
 
   // আপলোড করা লোগোর ছবি (নাম -> base64 ডেটা)।
   // লোকাল ক্যাশ: SharedPreferences (অফলাইন/দ্রুত লোড)।
@@ -53,8 +53,66 @@ class _BankScreenState extends State<BankScreen> {
   @override
   void initState() {
     super.initState();
+    _loadAdminStatus();
     _loadLogos();
     _fetchData();
+  }
+
+  // ---------------- অ্যাডমিন চেক ----------------
+
+  Future<void> _loadAdminStatus() async {
+    final admin = await _checkIsAdmin();
+    if (mounted) setState(() => _isAdmin = admin);
+  }
+
+  Future<bool> _checkIsAdmin() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return false;
+
+      final prefs = await SharedPreferences.getInstance();
+      final rawPhone = (prefs.getString('userPhone') ?? '').toString();
+
+      final normalizedPhone = rawPhone
+          .replaceAll(RegExp(r'\D'), '')
+          .replaceFirst(RegExp(r'^0+'), '');
+
+      if (normalizedPhone.isEmpty) return false;
+
+      final db = FirebaseFirestore.instance;
+      final roleDoc = await db
+          .collection('admin_roles')
+          .doc('somiti_$normalizedPhone')
+          .get();
+
+      final registryRole =
+          (roleDoc.data()?['role'] ?? '').toString().trim().toLowerCase();
+
+      if (registryRole == 'admin') return true;
+      if (roleDoc.exists) return false;
+
+      // Fallback: সদস্য কালেকশনে role দেখে নেওয়া
+      final raw = rawPhone.trim();
+      for (final collection in ['members', 'legacy_members']) {
+        final snap = await db.collection(collection).limit(2000).get();
+        for (final doc in snap.docs) {
+          final data = doc.data();
+          final storedPhone =
+              (data['phone'] ?? data['Phone'] ?? '').toString().trim();
+          if (storedPhone == raw) {
+            final role = (data['role'] ?? data['Role'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            return role == 'admin' || role == 'administrator';
+          }
+        }
+      }
+
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---------------- লোগো ----------------
@@ -136,6 +194,8 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   Future<void> _pickLogo(String name) async {
+    if (!_isAdmin) return;
+
     try {
       final XFile? img = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -188,6 +248,8 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   Future<void> _removeLogo(String name) async {
+    if (!_isAdmin) return;
+
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('logo_$name');
@@ -199,6 +261,16 @@ class _BankScreenState extends State<BankScreen> {
   }
 
   void _showLogoOptions(String name) {
+    if (!_isAdmin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('শুধু অ্যাডমিন লোগো পরিবর্তন করতে পারবেন।'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -235,7 +307,6 @@ class _BankScreenState extends State<BankScreen> {
     if (res is List) {
       double tempBank = 0.0;
       double tempMFS = 0.0;
-      List<dynamic> tempTx = [];
       List<dynamic> tempBankTx = [];
       List<dynamic> tempMFSTx = [];
 
@@ -248,11 +319,9 @@ class _BankScreenState extends State<BankScreen> {
         if (status == 'Paid' && (type == 'জমা' || type == 'আয়')) {
           if (paymentMethod == 'BANK ACCOUNT') {
             tempBank += amount;
-            tempTx.add(tx);
             tempBankTx.add(tx);
           } else if (paymentMethod == 'MFS ACCOUNT') {
             tempMFS += amount;
-            tempTx.add(tx);
             tempMFSTx.add(tx);
           }
         }
@@ -261,7 +330,6 @@ class _BankScreenState extends State<BankScreen> {
       setState(() {
         totalBank = tempBank;
         totalMFS = tempMFS;
-        bankTransactions = tempTx.reversed.toList();
         bankOnlyTransactions = tempBankTx.reversed.toList();
         mfsOnlyTransactions = tempMFSTx.reversed.toList();
         isLoading = false;
@@ -320,9 +388,6 @@ class _BankScreenState extends State<BankScreen> {
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final List<dynamic> visibleTransactions =
-        showAllTransactions ? bankTransactions : bankTransactions.take(3).toList();
-
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF5F7FA),
       appBar: AppBar(
@@ -364,23 +429,22 @@ class _BankScreenState extends State<BankScreen> {
                     childAspectRatio: 0.68,
                     children: [
                       _buildProviderTile("বিকাশ", "ব", const Color(0xFFE0115F), totalMFS, isDark,
+                          showName: false,
                           onTap: () => _openMFSDetail("বিকাশ", const Color(0xFFE0115F))),
                       _buildProviderTile("নগদ", "ন", const Color(0xFFEA7E23), totalMFS, isDark,
+                          showName: false,
                           onTap: () => _openMFSDetail("নগদ", const Color(0xFFEA7E23))),
                       _buildProviderTile("রকেট", "র", const Color(0xFF7B3FA0), totalMFS, isDark,
+                          showName: false,
                           onTap: () => _openMFSDetail("রকেট", const Color(0xFF7B3FA0))),
                       _buildProviderTile("উপায়", "উ", const Color(0xFF0C8457), totalMFS, isDark,
+                          showName: false,
                           onTap: () => _openMFSDetail("উপায়", const Color(0xFF0C8457))),
                     ],
                   ),
                   const SizedBox(height: 20),
 
                   _buildSectionTitle("ব্যাংক একাউন্ট", isDark),
-                  const SizedBox(height: 4),
-                  Text(
-                    "লোগো বদলাতে ক্যামেরা আইকনে বা লোগোতে চেপে ধরে রাখুন",
-                    style: TextStyle(fontSize: 11, color: isDark ? Colors.grey[500] : Colors.grey[600]),
-                  ),
                   const SizedBox(height: 10),
                   GridView.count(
                     crossAxisCount: 3,
@@ -401,43 +465,6 @@ class _BankScreenState extends State<BankScreen> {
                           onTap: () => _openBankDetail("সোনালী ব্যাংক", const Color(0xFFB8860B))),
                     ],
                   ),
-                  const SizedBox(height: 20),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildSectionTitle("সাম্প্রতিক লেনদেন", isDark),
-                      if (bankTransactions.length > 3)
-                        TextButton(
-                          onPressed: () {
-                            setState(() => showAllTransactions = !showAllTransactions);
-                          },
-                          child: Text(showAllTransactions ? "কম দেখুন" : "সব দেখুন"),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-
-                  if (bankTransactions.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 30),
-                      child: Center(child: Text("কোনো লেনদেন পাওয়া যায়নি!")),
-                    )
-                  else
-                    ...visibleTransactions.map((tx) => Card(
-                          color: isDark ? Colors.grey[800] : Colors.white,
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: const CircleAvatar(
-                                backgroundColor: Colors.green,
-                                child: Icon(Icons.money, color: Colors.white)),
-                            title: Text("জমা: ৳ ${tx['Amount']}",
-                                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
-                            subtitle: Text("${tx['MemberName']} | ${tx['PaymentMethod']}"),
-                            trailing: Text(tx['Date'].toString().split(' ')[0],
-                                style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                          ),
-                        )),
                 ],
               ),
             ),
@@ -539,7 +566,7 @@ class _BankScreenState extends State<BankScreen> {
 
   Widget _buildProviderTile(
       String name, String initial, Color color, double balance, bool isDark,
-      {required VoidCallback onTap}) {
+      {required VoidCallback onTap, bool showName = true}) {
     final isDutch = name == _dutchBangla;
     final amountColor = balance > 0
         ? color
@@ -548,7 +575,7 @@ class _BankScreenState extends State<BankScreen> {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
-      onLongPress: () => _showLogoOptions(name),
+      onLongPress: _isAdmin ? () => _showLogoOptions(name) : null,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -579,27 +606,30 @@ class _BankScreenState extends State<BankScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _buildLogo(name, initial, color, size: isDutch ? 52 : 46),
+                _buildLogo(name, initial, color,
+                    size: showName ? (isDutch ? 52 : 46) : 46),
                 const SizedBox(height: 8),
-                Text(
-                  name,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    height: 1.15,
-                    color: isDark ? Colors.white : const Color(0xFF1A2333),
+                if (showName) ...[
+                  Text(
+                    name,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                      color: isDark ? Colors.white : const Color(0xFF1A2333),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
+                  const SizedBox(height: 6),
+                ],
                 // অবশিষ্ট এমাউন্ট — রঙিন পিল, গ্রিডের ভিতরেই
                 Flexible(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 3,
+                      vertical: showName ? 3 : 5,
                     ),
                     decoration: BoxDecoration(
                       color: balance > 0
@@ -614,7 +644,7 @@ class _BankScreenState extends State<BankScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: isDutch ? 12 : 11,
+                        fontSize: showName ? (isDutch ? 12 : 11) : 14,
                         fontWeight: FontWeight.w800,
                         color: amountColor,
                       ),
@@ -624,34 +654,35 @@ class _BankScreenState extends State<BankScreen> {
               ],
             ),
           ),
-          Positioned(
-            top: 3,
-            right: 3,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => _showLogoOptions(name),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.black.withOpacity(0.4)
-                      : Colors.white.withOpacity(0.92),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
-                      blurRadius: 3,
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  Icons.camera_alt,
-                  size: 12,
-                  color: isDark ? Colors.grey[300] : Colors.grey[600],
+          if (_isAdmin)
+            Positioned(
+              top: 3,
+              right: 3,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _showLogoOptions(name),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.black.withOpacity(0.4)
+                        : Colors.white.withOpacity(0.92),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: 3,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    Icons.camera_alt,
+                    size: 12,
+                    color: isDark ? Colors.grey[300] : Colors.grey[600],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
