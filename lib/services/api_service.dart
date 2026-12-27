@@ -141,7 +141,6 @@ class ApiService {
               'isAdmin': decoded['isAdmin'] ?? false,
             };
 
-      // Worker-এর role lowercase হলেও অ্যাপে canonical role রাখা হবে।
       final normalizedRole = _normalizeRole(
         userData['role'] ?? decoded['role'],
         isAdmin: userData['isAdmin'] ?? decoded['isAdmin'],
@@ -289,7 +288,6 @@ class ApiService {
     }
   }
 
-  // অ্যাডমিন কর্তৃক সদস্যের PIN 1234-এ Reset
   static Future<Map<String, dynamic>> adminResetPin({
     required String phone,
   }) async {
@@ -651,7 +649,6 @@ class ApiService {
         'designation': designation,
       });
 
-  /// কমিটির সদস্যদের ক্রম (১, ২, ৩...) সেভ করার জন্য
   static Future<Map<String, dynamic>> updateOrder({
     required String phone,
     required int order,
@@ -791,6 +788,22 @@ class ApiService {
         'rowIndex': rowIndex,
       });
 
+  // এডিট: প্রজেক্টের নাম, খাত, বিনিয়োগ ও সম্ভাব্য লাভ আপডেট
+  static Future<Map<String, dynamic>> updateInvestment({
+    required String rowIndex,
+    required String projectName,
+    required String sector,
+    required double investAmount,
+    required double profitAmount,
+  }) =>
+      _postData('updateInvestment', {
+        'rowIndex': rowIndex,
+        'ProjectName': projectName,
+        'Sector': sector,
+        'InvestAmount': investAmount,
+        'ProfitAmount': profitAmount,
+      });
+
   // ---------------- Installment Module ----------------
 
   static Future<dynamic> getInstallmentData() =>
@@ -851,6 +864,35 @@ class ApiService {
         'productId': productId,
         'actorPhone': actorPhone,
       });
+
+  // কিস্তি চুক্তি এডিট (একই ContractID দিয়ে সেভ/আপডেট)
+  static Future<Map<String, dynamic>> updateContract({
+    required String contractId,
+    required String productName,
+    required String memberName,
+    required double costPrice,
+    required double salePrice,
+  }) =>
+      saveInstallmentContract({
+        'ContractID': contractId,
+        'ProductName': productName,
+        'MemberName': memberName,
+        'CostPrice': costPrice,
+        'SalePrice': salePrice,
+        'isUpdate': true,
+      });
+
+  // কিস্তি চুক্তি ডিলেট (বর্তমান ইউজারের ফোন সহ)
+  static Future<Map<String, dynamic>> deleteContract({
+    required String contractId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final actorPhone = prefs.getString('userPhone') ?? '';
+    return deleteInstallmentContract(
+      contractId: contractId,
+      actorPhone: actorPhone,
+    );
+  }
 
   // ---------------- Meetings & Constitution ----------------
 
