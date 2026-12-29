@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -67,6 +66,55 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   List<Map<String, dynamic>> allTransactions = [];
   List<Map<String, dynamic>> allInvestments = [];
   List<Map<String, dynamic>> allMembers = [];
+
+  // ===== History filter state (নতুন) =====
+  String _historyFilterMode = ''; // '', 'date', 'month', 'year'
+  DateTime? _historyPickedDate;
+  int? _historyPickedMonth;
+  int? _historyPickedYear;
+
+  static const List<String> _monthNames = [
+    'জানুয়ারি',
+    'ফেব্রুয়ারি',
+    'মার্চ',
+    'এপ্রিল',
+    'মে',
+    'জুন',
+    'জুলাই',
+    'আগস্ট',
+    'সেপ্টেম্বর',
+    'অক্টোবর',
+    'নভেম্বর',
+    'ডিসেম্বর',
+  ];
+
+  List<Map<String, dynamic>> get _historyFiltered {
+    if (_historyFilterMode.isEmpty) return [];
+
+    return transactions.where((tx) {
+      final date = _statementDate(tx);
+      if (date == null) return false;
+
+      if (_historyFilterMode == 'date') {
+        if (_historyPickedDate == null) return false;
+        return date.year == _historyPickedDate!.year &&
+            date.month == _historyPickedDate!.month &&
+            date.day == _historyPickedDate!.day;
+      }
+      if (_historyFilterMode == 'month') {
+        if (_historyPickedMonth == null || _historyPickedYear == null) {
+          return false;
+        }
+        return date.month == _historyPickedMonth &&
+            date.year == _historyPickedYear;
+      }
+      if (_historyFilterMode == 'year') {
+        if (_historyPickedYear == null) return false;
+        return date.year == _historyPickedYear;
+      }
+      return false;
+    }).toList();
+  }
 
   String get _photoUrl =>
       (widget.member['profilePic'] ??
@@ -276,7 +324,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         );
 
         if (result['status'] != 'success') {
-          throw Exception(result['message'] ?? 'লিংক সংরক্ষণ হয়নি');
+          throw Exception(result['message'] ?? 'লিংক সংরক্ষণ হয়নি');
         }
 
         widget.member['whatsappLink'] = wa.text.trim();
@@ -298,14 +346,14 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('সামাজিক যোগাযোগের লিংক সংরক্ষিত হয়েছে'),
+              content: Text('সামাজিক যোগাযোগের লিংক সংরক্ষিত হয়েছে'),
             ),
           );
         }
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('লিংক সংরক্ষণ হয়নি: $e')),
+            SnackBar(content: Text('লিংক সংরক্ষণ হয়নি: $e')),
           );
         }
       }
@@ -378,7 +426,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         ),
         content: Text(
           '$memberName ($memberPhone)-এর PIN 1234-এ Reset করতে চান?\n\n'
-          'Reset করার পর সদস্য নতুন PIN 1234 দিয়ে লগইন করতে পারবেন।',
+          'Reset করার পর সদস্য নতুন PIN 1234 দিয়ে লগইন করতে পারবেন।',
           style: const TextStyle(color: kTextSecondary),
         ),
         actions: [
@@ -412,7 +460,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
       final success = result['status'] == 'success';
       final message = (result['message'] ??
-              (success ? 'PIN Reset সফল হয়েছে।' : 'PIN Reset ব্যর্থ হয়েছে।'))
+              (success ? 'PIN Reset সফল হয়েছে।' : 'PIN Reset ব্যর্থ হয়েছে।'))
           .toString();
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -427,7 +475,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('PIN Reset করা যায়নি: $e'),
+            content: Text('PIN Reset করা যায়নি: $e'),
             backgroundColor: Colors.red.shade700,
           ),
         );
@@ -457,7 +505,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
       if (data.length > 700000) {
         throw Exception(
-          'ছবিটি বড়। ৫০০×৫০০ বা তার চেয়ে ছোট ছবি নির্বাচন করুন।',
+          'ছবিটি বড়। ৫০০×৫০০ বা তার চেয়ে ছোট ছবি নির্বাচন করুন।',
         );
       }
 
@@ -494,13 +542,13 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       if (mounted) {
         setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('প্রোফাইল ছবি আপডেট হয়েছে')),
+          const SnackBar(content: Text('প্রোফাইল ছবি আপডেট হয়েছে')),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ছবি আপলোড হয়নি: $e')),
+          SnackBar(content: Text('ছবি আপলোড হয়নি: $e')),
         );
       }
     } finally {
@@ -520,7 +568,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('লিংকটি খোলা যায়নি')),
+          const SnackBar(content: Text('লিংকটি খোলা যায়নি')),
         );
       }
     }
@@ -643,7 +691,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         );
 
         if (result['status'] != 'success') {
-          throw Exception(result['message'] ?? 'সংরক্ষণ হয়নি');
+          throw Exception(result['message'] ?? 'সংরক্ষণ হয়নি');
         }
 
         widget.member.addAll(patch);
@@ -653,7 +701,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('প্রোফাইল আপডেট হয়নি: $e')),
+            SnackBar(content: Text('প্রোফাইল আপডেট হয়নি: $e')),
           );
         }
       }
@@ -677,7 +725,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         ),
         content: Text(
           '$memberName-এর সদস্য রেকর্ড Firestore থেকে মুছে যাবে। '
-          'এই কাজটি ফিরিয়ে আনা যাবে না। Firebase Authentication লগইন '
+          'এই কাজটি ফিরিয়ে আনা যাবে না। Firebase Authentication লগইন '
           'অ্যাকাউন্ট আলাদাভাবে থাকবে।',
           style: const TextStyle(color: kTextSecondary),
         ),
@@ -704,7 +752,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       final result = await ApiService.deleteMember(phone: memberPhone);
 
       if (result['status'] != 'success') {
-        throw Exception(result['message'] ?? 'মুছে ফেলা যায়নি');
+        throw Exception(result['message'] ?? 'মুছে ফেলা যায়নি');
       }
 
       ApiService.clearCache();
@@ -713,7 +761,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('প্রোফাইল মুছে ফেলা যায়নি: $e')),
+          SnackBar(content: Text('প্রোফাইল মুছে ফেলা যায়নি: $e')),
         );
       }
     }
@@ -770,21 +818,6 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     var month = DateTime.now().month;
     var year = DateTime.now().year;
 
-    const monthNames = [
-      'জানুয়ারি',
-      'ফেব্রুয়ারি',
-      'মার্চ',
-      'এপ্রিল',
-      'মে',
-      'জুন',
-      'জুলাই',
-      'আগস্ট',
-      'সেপ্টেম্বর',
-      'অক্টোবর',
-      'নভেম্বর',
-      'ডিসেম্বর',
-    ];
-
     const dropdownTextStyle = TextStyle(
       color: Colors.white,
       fontSize: 14,
@@ -836,7 +869,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           builder: (ctx, setDialogState) => AlertDialog(
             backgroundColor: kNavyCard,
             title: const Text(
-              'স্টেটমেন্টের সময় ও ফরম্যাট',
+              'স্টেটমেন্টের সময় ও ফরম্যাট',
               style: TextStyle(
                 color: kTextPrimary,
                 fontWeight: FontWeight.bold,
@@ -853,7 +886,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                     dropdownColor: kNavyCardAlt,
                     style: dropdownTextStyle,
                     iconEnabledColor: kGoldAccent,
-                    decoration: dropdownDecoration('সময়কাল'),
+                    decoration: dropdownDecoration('সময়কাল'),
                     selectedItemBuilder: (context) => const [
                       Align(
                         alignment: Alignment.centerLeft,
@@ -899,7 +932,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                       style: dropdownTextStyle,
                       iconEnabledColor: kGoldAccent,
                       decoration: dropdownDecoration('মাস'),
-                      selectedItemBuilder: (context) => monthNames
+                      selectedItemBuilder: (context) => _monthNames
                           .map(
                             (name) => Align(
                               alignment: Alignment.centerLeft,
@@ -915,7 +948,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         (index) => DropdownMenuItem<int>(
                           value: index + 1,
                           child: Text(
-                            monthNames[index],
+                            _monthNames[index],
                             style: dropdownTextStyle,
                           ),
                         ),
@@ -1032,7 +1065,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       final source = society ? allTransactions : transactions;
       final selected = _filterStatementRows(source, period);
       if (selected.isEmpty) {
-        throw Exception('নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি');
+        throw Exception('নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি');
       }
 
       final periodLabel = period['all'] == true
@@ -1072,7 +1105,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             t == 'ব্যয়' ||
             t == 'উত্তোলন' ||
             t == 'লাভ উত্তোলন' ||
-            t == 'বিনিয়োগ' ||
+            t == 'বিনিয়োগ' ||
             t == 'বিনিয়োগ' ||
             t.toLowerCase().contains('expense') ||
             t.toLowerCase().contains('withdraw');
@@ -1085,7 +1118,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             status == 'paid' ||
             status == 'পরিশোধিত' ||
             status == 'সম্পন্ন';
-        // বকেয়া unpaid বাদ — শুধু হিসাবভুক্ত লেনদেন
+        // বকেয়া unpaid বাদ — শুধু হিসাবভুক্ত লেনদেন
         if (!paid && '${tx['Type'] ?? ''}' == 'বকেয়া') continue;
 
         final amount = _amount(tx['Amount']);
@@ -1134,7 +1167,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ['সদস্য নম্বর', '${allMembers.length} জন'],
           ['মোবাইল', '—'],
           ['হিসাবের ধরন', 'সংগঠন হিসাব'],
-          ['সময়কাল', periodLabel],
+          ['সময়কাল', periodLabel],
           ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
           ['মোট জমা', '৳ ${money(totalIn)}'],
           ['মোট খরচ', '৳ ${money(totalOut)}'],
@@ -1146,7 +1179,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ['সদস্য নম্বর', '${widget.member['MemberID'] ?? widget.member['memberId'] ?? '—'}'],
           ['মোবাইল', memberPhone],
           ['হিসাবের ধরন', 'সদস্য হিসাব'],
-          ['সময়কাল', periodLabel],
+          ['সময়কাল', periodLabel],
           ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
           ['মোট জমা', '৳ ${money(totalIn)}'],
           ['মোট খরচ', '৳ ${money(totalOut)}'],
@@ -1163,7 +1196,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           society ? 'society_statement' : 'personal_statement';
 
       final note =
-          'সময়কাল: $periodLabel | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}';
+          'সময়কাল: $periodLabel | প্রস্তুতের তারিখ: ${DateTime.now().toLocal()}';
 
       if (period['format'] == 'png') {
         try {
@@ -1199,7 +1232,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           await Share.shareXFiles(files, text: title);
         }
       } else {
-        // ওয়েব/মোবাইল: bytes দিয়ে sharePdf (preview/File path নির্ভর নয়)
+        // ওয়েব/মোবাইল: bytes দিয়ে sharePdf (preview/File path নির্ভর নয়)
         final bytes = await PdfDocumentService.buildBytes(
           title: title,
           rows: rows,
@@ -1227,14 +1260,14 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('স্টেটমেন্ট তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।'),
+            content: Text('স্টেটমেন্ট তৈরি হয়েছে। শেয়ার মেনু থেকে Save করুন।'),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('স্টেটমেন্ট তৈরি হয়নি: $e')),
+          SnackBar(content: Text('স্টেটমেন্ট তৈরি হয়নি: $e')),
         );
       }
     }
@@ -1585,6 +1618,181 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     }
   }
 
+  // ===== History filter helpers (নতুন) =====
+
+  Widget _historyChip(String label, String mode) {
+    final selected = _historyFilterMode == mode;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: kGoldAccent,
+      backgroundColor: kNavyCardAlt,
+      labelStyle: TextStyle(
+        color: selected ? Colors.black : kTextPrimary,
+        fontWeight: FontWeight.w600,
+      ),
+      side: BorderSide(color: selected ? kGoldAccent : kNavyBorder),
+      onSelected: (v) {
+        setState(() {
+          if (v) {
+            _historyFilterMode = mode;
+            if (mode == 'month') {
+              _historyPickedMonth ??= DateTime.now().month;
+              _historyPickedYear ??= DateTime.now().year;
+            } else if (mode == 'year') {
+              _historyPickedYear ??= DateTime.now().year;
+            }
+          } else {
+            _historyFilterMode = '';
+            _historyPickedDate = null;
+            _historyPickedMonth = null;
+            _historyPickedYear = null;
+          }
+        });
+      },
+    );
+  }
+
+  Widget _buildDateSelector() {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: kGoldAccent,
+        side: const BorderSide(color: kNavyBorder),
+        backgroundColor: kNavyCardAlt,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      ),
+      onPressed: () async {
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: _historyPickedDate ?? DateTime.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime(2100),
+          builder: (ctx, child) => Theme(
+            data: Theme.of(ctx).copyWith(
+              colorScheme: const ColorScheme.dark(
+                primary: kGoldAccent,
+                onPrimary: Colors.black,
+                surface: kNavyCard,
+                onSurface: Colors.white,
+              ),
+            ),
+            child: child!,
+          ),
+        );
+        if (picked != null && mounted) {
+          setState(() => _historyPickedDate = picked);
+        }
+      },
+      icon: const Icon(Icons.calendar_today, size: 18),
+      label: Text(
+        _historyPickedDate == null
+            ? 'তারিখ নির্বাচন করুন'
+            : '${_historyPickedDate!.day.toString().padLeft(2, '0')}/'
+                '${_historyPickedDate!.month.toString().padLeft(2, '0')}/'
+                '${_historyPickedDate!.year}',
+      ),
+    );
+  }
+
+  Widget _buildMonthDropdown() {
+    return DropdownButtonFormField<int>(
+      value: _historyPickedMonth,
+      isExpanded: true,
+      dropdownColor: kNavyCardAlt,
+      style: const TextStyle(color: Colors.white, fontSize: 14),
+      iconEnabledColor: kGoldAccent,
+      decoration: InputDecoration(
+        labelText: 'মাস',
+        labelStyle: const TextStyle(color: Colors.white70),
+        filled: true,
+        fillColor: kNavyCardAlt,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: kNavyBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: kGoldAccent, width: 1.5),
+        ),
+      ),
+      items: List.generate(
+        12,
+        (i) => DropdownMenuItem(
+          value: i + 1,
+          child: Text(_monthNames[i],
+              style: const TextStyle(color: Colors.white)),
+        ),
+      ),
+      onChanged: (v) => setState(() => _historyPickedMonth = v),
+    );
+  }
+
+  Widget _buildYearDropdown() {
+    final currentYear = DateTime.now().year;
+    final years = List.generate(25, (i) => currentYear - i);
+    return DropdownButtonFormField<int>(
+      value: _historyPickedYear,
+      isExpanded: true,
+      dropdownColor: kNavyCardAlt,
+      style: const TextStyle(color: Colors.white, fontSize: 14),
+      iconEnabledColor: kGoldAccent,
+      decoration: InputDecoration(
+        labelText: 'বছর',
+        labelStyle: const TextStyle(color: Colors.white70),
+        filled: true,
+        fillColor: kNavyCardAlt,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: kNavyBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: kGoldAccent, width: 1.5),
+        ),
+      ),
+      items: years
+          .map((y) => DropdownMenuItem(
+                value: y,
+                child: Text('$y',
+                    style: const TextStyle(color: Colors.white)),
+              ))
+          .toList(),
+      onChanged: (v) => setState(() => _historyPickedYear = v),
+    );
+  }
+
+  Widget _buildHistoryFilter() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _historyChip('তারিখ', 'date'),
+            _historyChip('মাস', 'month'),
+            _historyChip('বছর', 'year'),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_historyFilterMode == 'date') _buildDateSelector(),
+        if (_historyFilterMode == 'month')
+          Row(
+            children: [
+              Expanded(child: _buildMonthDropdown()),
+              const SizedBox(width: 10),
+              Expanded(child: _buildYearDropdown()),
+            ],
+          ),
+        if (_historyFilterMode == 'year') _buildYearDropdown(),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = memberName.isEmpty ? 'নাম পাওয়া যায়নি' : memberName;
@@ -1595,6 +1803,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                 ? 'প্রতিষ্ঠাতা / অ্যাডমিন'
                 : 'সদস্য'))
         .toString();
+
+    final filteredHistory = _historyFiltered;
 
     return Scaffold(
       backgroundColor: kNavyBg,
@@ -1967,7 +2177,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                             Icons.south_west,
                           ),
                           _stat(
-                            'আমার বিনিয়োগ',
+                            'শেয়ার ক্রয়',
                             memberInvestment,
                             const Color(0xFF8E7CF0),
                             Icons.account_balance_wallet_rounded,
@@ -2046,6 +2256,42 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         ],
                       ),
                       const SizedBox(height: 16),
+                      // ===== লেনদেন হিস্ট্রি (নতুন) =====
+                      _sectionTitle('লেনদেন হিস্ট্রি'),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: kNavyCard,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: kNavyBorder),
+                        ),
+                        child: _buildHistoryFilter(),
+                      ),
+                      const SizedBox(height: 10),
+                      if (_historyFilterMode.isEmpty)
+                        const _Empty(
+                          text:
+                              'তারিখ, মাস বা বছর নির্বাচন করে লেনদেন দেখুন',
+                        )
+                      else if (filteredHistory.isEmpty)
+                        const _Empty(
+                          text:
+                              'নির্বাচিত সময়ের কোনো লেনদেন পাওয়া যায়নি',
+                        )
+                      else ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            'মোট ${filteredHistory.length} টি লেনদেন',
+                            style: const TextStyle(
+                              color: kTextMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        ...filteredHistory.map(_transaction),
+                      ],
+                      const SizedBox(height: 16),
                       _sectionTitle('সদস্যের তথ্য'),
                       _info('ফোন', memberPhone),
                       _info(
@@ -2060,105 +2306,6 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                         'অ্যাকাউন্টের ধরন',
                         (widget.member['Role'] ?? 'Member').toString(),
                       ),
-                      const SizedBox(height: 16),
-                      _sectionTitle(
-                        'সাম্প্রতিক লেনদেন (${transactions.length})',
-                      ),
-                      if (transactions.isEmpty)
-                        const _Empty(
-                          text: 'এই সদস্যের নামে কোনো লেনদেন পাওয়া যায়নি',
-                        )
-                      else
-                        ...transactions.take(50).map(_transaction),
-                      const SizedBox(height: 16),
-                      _sectionTitle(
-                        'সদস্যের বিনিয়োগ '
-                        '(${memberContracts.length + memberProjects.length})',
-                      ),
-                      if (memberContracts.isEmpty && memberProjects.isEmpty)
-                        const _Empty(
-                          text:
-                              'এই সদস্যের নামে কোনো বিনিয়োগ / কিস্তির চুক্তি পাওয়া যায়নি',
-                        )
-                      else ...[
-                        ...memberContracts.take(30).map(
-                              (value) => Card(
-                                color: kNavyCard,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: const BorderSide(color: kNavyBorder),
-                                ),
-                                child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: Color(0xFF2A2152),
-                                    child: Icon(
-                                      Icons.shopping_bag_rounded,
-                                      color: Color(0xFFB39DFF),
-                                    ),
-                                  ),
-                                  title: Text(
-                                    (value['ProductName'] ??
-                                            value['productName'] ??
-                                            'কিস্তির পণ্য')
-                                        .toString(),
-                                    style: const TextStyle(
-                                      color: kTextPrimary,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    'কিস্তি • অবস্থা: '
-                                    '${value['Status'] ?? value['status'] ?? '—'}',
-                                    style: const TextStyle(
-                                      color: kTextSecondary,
-                                    ),
-                                  ),
-                                  trailing: Text(
-                                    '৳ ${_amount(value['CostPrice'] ?? value['costPrice']).toStringAsFixed(0)}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: kTextPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ...memberProjects.take(30).map(
-                              (value) => Card(
-                                color: kNavyCard,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: const BorderSide(color: kNavyBorder),
-                                ),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.business_center,
-                                    color: kGoldAccent,
-                                  ),
-                                  title: Text(
-                                    (value['ProjectName'] ??
-                                            value['projectName'] ??
-                                            'প্রকল্প')
-                                        .toString(),
-                                    style: const TextStyle(
-                                      color: kTextPrimary,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    'অবস্থা: ${value['Status'] ?? '—'}',
-                                    style: const TextStyle(
-                                      color: kTextSecondary,
-                                    ),
-                                  ),
-                                  trailing: Text(
-                                    '৳ ${_amount(value['InvestAmount']).toStringAsFixed(0)}',
-                                    style: const TextStyle(
-                                      color: kTextPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                      ],
                       const SizedBox(height: 10),
                       Text(
                         'সমিতির মোট লাভ: ৳ ${societyProfit.toStringAsFixed(0)} '
