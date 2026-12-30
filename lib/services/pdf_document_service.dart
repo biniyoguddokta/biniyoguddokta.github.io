@@ -451,18 +451,18 @@ class PdfDocumentService {
           desc.toLowerCase().contains('expense');
 
       if (isInvest) {
-        biniyog = invCol > 0 ? invCol : (debit > 0 ? debit : credit);
+        biniyog = (invCol > 0 ? invCol : (debit > 0 ? debit : credit)).toDouble();
       } else if (isIncome) {
-        ay = ayCol > 0 ? ayCol : (credit > 0 ? credit : debit);
+        ay = (ayCol > 0 ? ayCol : (credit > 0 ? credit : debit)).toDouble();
       } else if (isOut || debit > 0) {
-        khoroch = debit > 0 ? debit : credit;
+        khoroch = (debit > 0 ? debit : credit).toDouble();
       } else {
-        joma = credit > 0 ? credit : debit;
+        joma = (credit > 0 ? credit : debit).toDouble();
       }
 
       // If extended cols already set, prefer them
-      if (ayCol > 0) ay = ayCol;
-      if (invCol > 0) biniyog = invCol;
+      if (ayCol > 0) ay = ayCol.toDouble();
+      if (invCol > 0) biniyog = invCol.toDouble();
 
       return {
         'joma': joma,
