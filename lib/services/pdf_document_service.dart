@@ -164,6 +164,10 @@ class PdfDocumentService {
 
 
   /// স্ক্রিনশট-স্টাইল সদস্য/সংগঠন স্টেটমেন্ট
+  ///
+  /// সম্পূর্ণ হিসাব ডাউনলোডে মাসভিত্তিক আয়-ব্যয় সারাংশ দেখানো হয়
+  /// (প্রতিটি লেনদেনের বিস্তারিত তালিকা নয়)। সদস্য স্টেটমেন্টে
+  /// ব্যালেন্স লাইন বাদ দেওয়া হয় এবং বকেয়া মাস লালচে রঙে হাইলাইট হয়।
   static Future<Uint8List> _buildBankStyleStatement({
     required String title,
     required List<List<String>> rows,
@@ -259,6 +263,10 @@ class PdfDocumentService {
         ? (title.contains('সংগঠন') ? 'সংগঠন হিসাব' : 'সদস্য হিসাব')
         : m('হিসাবের ধরন');
 
+    // সদস্য vs সংগঠন
+    final isMember = !title.contains('সংগঠন') &&
+        !accountType.contains('সংগঠন');
+
     final totalDeposit = m('মোট জমা');
     // স্টেটমেন্টে এখন 'মোট খরচ' দেখানো হয়; পুরনো 'মোট উত্তোলন'/'মোট ব্যয়'ও পড়া হয়
     final totalWithdraw = meta.containsKey('মোট খরচ')
@@ -266,9 +274,11 @@ class PdfDocumentService {
         : (meta.containsKey('মোট উত্তোলন')
             ? m('মোট উত্তোলন')
             : m('মোট ব্যয়'));
+    // সদস্যের ক্ষেত্রে জমা থেকে মাইনাস করে ব্যালেন্স দেখানো হয় না
     final balance = meta.containsKey('বর্তমান ব্যালেন্স')
         ? m('বর্তমান ব্যালেন্স')
         : m('নিট (জমা + আয় - ব্যয়)');
+    final overdueMeta = m('বকেয়া');
 
     final teal = PdfColor.fromInt(0xFF0B5F6B);
     final tealDark = PdfColor.fromInt(0xFF0A4A54);
@@ -276,6 +286,9 @@ class PdfDocumentService {
     final line = PdfColor.fromInt(0xFFD5E3E6);
     final textDark = PdfColor.fromInt(0xFF1A2B2E);
     final textMuted = PdfColor.fromInt(0xFF5B6F74);
+    // বকেয়া মাসের জন্য সামান্য লালচে হাইলাইট (ডিজাইন কালার অপরিবর্তিত)
+    final overdueBg = PdfColor.fromInt(0xFFFDECEC);
+    final overdueText = const Color(0xFFB71C1C);
 
     Future<_RasterText> t(
       String s, {
@@ -295,6 +308,184 @@ class PdfDocumentService {
       );
     }
 
+    // ---------- মাসভিত্তিক গ্রুপিং (সম্পূর্ণ হিসাব ডাউনলোড) ----------
+    // তারিখ থেকে মাস-কী বের করা (YYYY-MM / Bangla month / plain text)
+    String _monthKey(String dateRaw, String desc) {
+      final d = dateRaw.trim();
+      if (d.isEmpty && desc.isEmpty) return 'অন্যান্য';
+
+      // ISO / numeric: 2025-01-15, 15/01/2025, 01-2025
+      final iso = RegExp(r'(\d{4})[-/](\d{1,2})');
+      final m1 = iso.firstMatch(d);
+      if (m1 != null) {
+        final y = m1.group(1)!;
+        final mo = m1.group(2)!.padLeft(2, '0');
+        return '$y-$mo';
+      }
+      final dmy = RegExp(r'(\d{1,2})[-/](\d{1,2})[-/](\d{4})');
+      final m2 = dmy.firstMatch(d);
+      if (m2 != null) {
+        final y = m2.group(3)!;
+        final mo = m2.group(2)!.padLeft(2, '0');
+        return '$y-$mo';
+      }
+
+      // Bangla month names
+      const banglaMonths = {
+        'জানুয়ারি': '01',
+        'জানুয়ারি': '01',
+        'ফেব্রুয়ারি': '02',
+        'ফেব্রুয়ারি': '02',
+        'মার্চ': '03',
+        'এপ্রিল': '04',
+        'মে': '05',
+        'জুন': '06',
+        'জুলাই': '07',
+        'আগস্ট': '08',
+        'সেপ্টেম্বর': '09',
+        'অক্টোবর': '10',
+        'নভেম্বর': '11',
+        'ডিসেম্বর': '12',
+      };
+      final combined = '$d $desc';
+      for (final entry in banglaMonths.entries) {
+        if (combined.contains(entry.key)) {
+          final yMatch = RegExp(r'(২০\d{2}|19\d{2}|20\d{2})').firstMatch(combined);
+          final y = yMatch != null
+              ? yMatch.group(1)!
+                  .replaceAll('০', '0')
+                  .replaceAll('১', '1')
+                  .replaceAll('২', '2')
+                  .replaceAll('৩', '3')
+                  .replaceAll('৪', '4')
+                  .replaceAll('৫', '5')
+                  .replaceAll('৬', '6')
+                  .replaceAll('৭', '7')
+                  .replaceAll('৮', '8')
+                  .replaceAll('৯', '9')
+              : DateTime.now().year.toString();
+          return '$y-${entry.value}';
+        }
+      }
+
+      // already looks like a month label
+      if (d.length <= 20 && !d.contains(RegExp(r'\d{1,2}:\d{2}'))) {
+        return d.isNotEmpty ? d : desc;
+      }
+      return d.isNotEmpty ? d : 'অন্যান্য';
+    }
+
+    String _monthLabel(String key) {
+      // 2025-01 → জানুয়ারি ২০২৫
+      final parts = key.split('-');
+      if (parts.length == 2) {
+        const names = {
+          '01': 'জানুয়ারি',
+          '02': 'ফেব্রুয়ারি',
+          '03': 'মার্চ',
+          '04': 'এপ্রিল',
+          '05': 'মে',
+          '06': 'জুন',
+          '07': 'জুলাই',
+          '08': 'আগস্ট',
+          '09': 'সেপ্টেম্বর',
+          '10': 'অক্টোবর',
+          '11': 'নভেম্বর',
+          '12': 'ডিসেম্বর',
+        };
+        final name = names[parts[1]] ?? parts[1];
+        return '$name ${parts[0]}';
+      }
+      return key;
+    }
+
+    double _parseAmount(String raw) {
+      if (raw.isEmpty || raw == '-' || raw == '—') return 0;
+      final cleaned = raw
+          .replaceAll('৳', '')
+          .replaceAll('টাকা', '')
+          .replaceAll(',', '')
+          .replaceAll(' ', '')
+          .replaceAll('−', '-')
+          .trim();
+      return double.tryParse(cleaned) ?? 0;
+    }
+
+    // মাস অনুযায়ী অ্যাগ্রিগেট
+    final monthOrder = <String>[];
+    final monthDebit = <String, double>{};
+    final monthCredit = <String, double>{};
+    final monthOverdue = <String, bool>{};
+
+    for (final r in ledger) {
+      final date = r.isNotEmpty ? r[0] : '';
+      final desc = r.length > 1 ? r[1] : '';
+      final debit = r.length > 2 ? r[2] : '';
+      final credit = r.length > 3 ? r[3] : '';
+      final key = _monthKey(date, desc);
+      if (!monthOrder.contains(key)) monthOrder.add(key);
+      monthDebit[key] = (monthDebit[key] ?? 0) + _parseAmount(debit);
+      monthCredit[key] = (monthCredit[key] ?? 0) + _parseAmount(credit);
+
+      // বকেয়া সনাক্তকরণ
+      final lower = desc.toLowerCase();
+      final isOverdue = desc.contains('বকেয়া') ||
+          desc.contains('বকেয়া') ||
+          lower.contains('due') ||
+          lower.contains('overdue') ||
+          (debit != '-' && debit.isNotEmpty && credit == '-' && desc.contains('জমা'));
+      if (isOverdue) monthOverdue[key] = true;
+    }
+
+    // মেটায় বকেয়া থাকলে এবং একমাত্র মাস হলে সেটিকেও চিহ্নিত করি
+    final hasOverdueMeta = overdueMeta != '—' &&
+        overdueMeta.isNotEmpty &&
+        _parseAmount(overdueMeta) > 0;
+    if (hasOverdueMeta && monthOrder.length == 1) {
+      monthOverdue[monthOrder.first] = true;
+    }
+
+    // সম্পূর্ণ হিসাব = একাধিক মাস বা অনেক সারি → মাসভিত্তিক সারাংশ
+    final useMonthlySummary = monthOrder.length > 1 || ledger.length > 12;
+
+    // রেন্ডার করার জন্য সারি (মাসভিত্তিক বা বিস্তারিত)
+    // প্রতিটি এন্ট্রি: [dateOrMonth, desc, debit, credit, balance, isOverdueFlag]
+    final displayRows = <List<dynamic>>[];
+
+    if (useMonthlySummary && monthOrder.isNotEmpty) {
+      for (final key in monthOrder) {
+        final deb = monthDebit[key] ?? 0;
+        final cre = monthCredit[key] ?? 0;
+        final label = _monthLabel(key);
+        final overdue = monthOverdue[key] == true ||
+            (hasOverdueMeta && monthOrder.length > 1 && key == monthOrder.last);
+        displayRows.add([
+          label, // মাসের নাম
+          'মাসিক আয়-ব্যয়',
+          deb > 0 ? deb.toStringAsFixed(0) : '-',
+          cre > 0 ? cre.toStringAsFixed(0) : '-',
+          '', // ব্যালেন্স কলাম খালি (সদস্যের ক্ষেত্রে দেখানো হবে না)
+          overdue,
+        ]);
+      }
+    } else {
+      for (final r in ledger) {
+        final desc = r.length > 1 ? r[1] : '';
+        final overdue = desc.contains('বকেয়া') ||
+            desc.contains('বকেয়া') ||
+            desc.toLowerCase().contains('overdue') ||
+            desc.toLowerCase().contains('due');
+        displayRows.add([
+          r.isNotEmpty ? r[0] : '',
+          desc,
+          r.length > 2 ? r[2] : '',
+          r.length > 3 ? r[3] : '',
+          r.length > 4 ? r[4] : '',
+          overdue,
+        ]);
+      }
+    }
+
     final brandTitle = await t(
       'বিনিয়োগ উদ্যোক্তা',
       size: 18,
@@ -309,7 +500,7 @@ class PdfDocumentService {
       maxW: 320,
     );
     final secMember = await t(
-      'সদস্যের তথ্য',
+      isMember ? 'সদস্যের তথ্য' : 'সংগঠনের তথ্য',
       size: 12,
       w: FontWeight.w800,
       c: const Color(0xFF0B5F6B),
@@ -339,7 +530,9 @@ class PdfDocumentService {
     final noteBody = await t(
       note?.trim().isNotEmpty == true
           ? note!.trim()
-          : 'এটি একটি স্বয়ংক্রিয়ভাবে তৈরি সদস্য স্টেটমেন্ট।\nধন্যবাদ, বিনিয়োগ উদ্যোক্তা পরিবার।',
+          : (isMember
+              ? 'এটি একটি স্বয়ংক্রিয়ভাবে তৈরি সদস্য স্টেটমেন্ট।\nধন্যবাদ, বিনিয়োগ উদ্যোক্তা পরিবার।'
+              : 'এটি একটি স্বয়ংক্রিয়ভাবে তৈরি সংগঠন স্টেটমেন্ট।\nধন্যবাদ, বিনিয়োগ উদ্যোক্তা পরিবার।'),
       size: 9,
       c: const Color(0xFF5B6F74),
       maxW: 320,
@@ -373,9 +566,15 @@ class PdfDocumentService {
     }
 
     final leftMeta = <pw.Widget>[];
-    leftMeta.addAll(await metaLine('সদস্যের নাম', memberName));
-    leftMeta.addAll(await metaLine('মোবাইল নম্বর', memberPhone));
-    leftMeta.addAll(await metaLine('সদস্য আইডি', memberId));
+    if (isMember) {
+      leftMeta.addAll(await metaLine('সদস্যের নাম', memberName));
+      leftMeta.addAll(await metaLine('মোবাইল নম্বর', memberPhone));
+      leftMeta.addAll(await metaLine('সদস্য আইডি', memberId));
+    } else {
+      leftMeta.addAll(await metaLine('সংগঠনের নাম', memberName == '—' ? title : memberName));
+      leftMeta.addAll(await metaLine('মোবাইল নম্বর', memberPhone));
+      leftMeta.addAll(await metaLine('সদস্য সংখ্যা', m('সদস্য সংখ্যা')));
+    }
 
     final rightMeta = <pw.Widget>[];
     rightMeta.addAll(await metaLine('হিসাবের ধরন', accountType));
@@ -408,14 +607,24 @@ class PdfDocumentService {
       );
     }
 
+    // সদস্য: শুধু মোট জমা + মোট খরচ (মোট ব্যালেন্স বাদ)
+    // সংগঠন: তিনটি লাইনই রাখা
     final sumWidgets = <pw.Widget>[
       await summaryLine('মোট জমা', totalDeposit),
       await summaryLine('মোট খরচ', totalWithdraw),
-      await summaryLine('বর্তমান ব্যালেন্স', balance, bold: true),
     ];
+    if (!isMember) {
+      sumWidgets.add(await summaryLine('বর্তমান ব্যালেন্স', balance, bold: true));
+    }
 
-    // Table header labels as raster
-    final hDate = await t('তারিখ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
+    // টেবিল হেডার — মাসভিত্তিক হলে প্রথম কলাম "মাস"
+    final hDate = await t(
+      useMonthlySummary ? 'মাস' : 'তারিখ',
+      size: 9,
+      w: FontWeight.w800,
+      c: Colors.white,
+      maxW: 70,
+    );
     final hDesc = await t('বিবরণ', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 150);
     final hOut = await t('খরচ (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
     final hIn = await t('জমা (৳)', size: 9, w: FontWeight.w800, c: Colors.white, maxW: 70);
@@ -441,6 +650,7 @@ class PdfDocumentService {
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
             child: _rasterWidget(hIn, width: 70, height: hIn.height),
           ),
+          // সদস্য স্টেটমেন্টে ব্যালেন্স কলাম রাখা হলেও মান খালি থাকবে
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
             child: _rasterWidget(hBal, width: 80, height: hBal.height),
@@ -449,16 +659,23 @@ class PdfDocumentService {
       ),
     ];
 
-    for (var i = 0; i < ledger.length; i++) {
-      final r = ledger[i];
-      final bg = i.isEven ? PdfColors.white : soft;
+    for (var i = 0; i < displayRows.length; i++) {
+      final r = displayRows[i];
+      final isOverdue = r.length > 5 && r[5] == true;
+      final bg = isOverdue
+          ? overdueBg
+          : (i.isEven ? PdfColors.white : soft);
+      final textColor = isOverdue ? overdueText : const Color(0xFF1A2B2E);
+
       final cells = <_RasterText>[];
       for (var c = 0; c < 5; c++) {
-        final raw = c < r.length ? r[c] : '';
+        var raw = c < r.length ? '${r[c]}' : '';
+        // সদস্য: ব্যালেন্স কলাম সবসময় খালি (জমা থেকে মাইনাস করে দেখানো হয় না)
+        if (isMember && c == 4) raw = '';
         cells.add(await t(
           raw.isEmpty ? '-' : raw,
           size: 8.5,
-          c: const Color(0xFF1A2B2E),
+          c: textColor,
           maxW: c == 1 ? 150 : 80,
         ));
       }
@@ -480,6 +697,7 @@ class PdfDocumentService {
       );
     }
 
+    // সর্বশেষ ব্যালেন্স বার — সদস্যে লেখা বাদ, শুধু পাতলা লাইন
     final finalBalLabel = await t(
       'সর্বশেষ ব্যালেন্স',
       size: 10,
@@ -539,7 +757,7 @@ class PdfDocumentService {
           pw.Container(height: 1.2, color: teal),
           pw.SizedBox(height: 14),
 
-          // Member + statement info
+          // Member / Org + statement info
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
@@ -574,7 +792,7 @@ class PdfDocumentService {
           ...sumWidgets,
           pw.SizedBox(height: 12),
 
-          // Ledger table
+          // Ledger / monthly table
           pw.Table(
             border: pw.TableBorder.all(color: line, width: 0.6),
             columnWidths: {
@@ -588,30 +806,45 @@ class PdfDocumentService {
           ),
 
           // Final balance bar
-          pw.Container(
-            width: double.infinity,
-            padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: pw.BoxDecoration(
-              color: tealDark,
-              borderRadius: const pw.BorderRadius.only(
-                bottomLeft: pw.Radius.circular(6),
-                bottomRight: pw.Radius.circular(6),
+          // সদস্য: শুধু পাতলা লাইন (লেখা বাদ)
+          // সংগঠন: আগের মতো লেবেল + মান
+          if (isMember)
+            pw.Container(
+              width: double.infinity,
+              height: 2.5,
+              decoration: pw.BoxDecoration(
+                color: tealDark,
+                borderRadius: const pw.BorderRadius.only(
+                  bottomLeft: pw.Radius.circular(4),
+                  bottomRight: pw.Radius.circular(4),
+                ),
+              ),
+            )
+          else
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: pw.BoxDecoration(
+                color: tealDark,
+                borderRadius: const pw.BorderRadius.only(
+                  bottomLeft: pw.Radius.circular(6),
+                  bottomRight: pw.Radius.circular(6),
+                ),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  _rasterWidget(finalBalLabel, width: 180, height: finalBalLabel.height),
+                  _rasterWidget(finalBalVal, width: 120, height: finalBalVal.height),
+                ],
               ),
             ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                _rasterWidget(finalBalLabel, width: 180, height: finalBalLabel.height),
-                _rasterWidget(finalBalVal, width: 120, height: finalBalVal.height),
-              ],
-            ),
-          ),
 
           pw.SizedBox(height: 18),
           pw.Container(height: 1, color: line),
           pw.SizedBox(height: 12),
 
-          // Note + QR placeholder
+          // Note + QR
           pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
