@@ -768,13 +768,76 @@ class _MoreScreenState extends State<MoreScreen> {
 
   Future<void> _downloadStatement({required bool organization}) async {
     // সদস্য ও অ্যাডমিন — উভয়েই সম্পূর্ণ সংগঠনের হিসাব ডাউনলোড করতে পারবে
-    final all = organization
-        ? await ApiService.getTransactions()
-        : myTransactions;
+    // লেনদেন + বিনিয়োগ + কিস্তি আদায় একসাথে — হোমের cashInHand মিলিয়ে
+    final fetched = await Future.wait([
+      organization
+          ? ApiService.getTransactions()
+          : Future.value(myTransactions),
+      ApiService.getInvestments().catchError((_) => <dynamic>[]),
+      ApiService.getInstallmentData().catchError((_) => null),
+    ]);
+
+    final all = fetched[0];
+    final investmentsRaw = fetched[1] is List ? fetched[1] as List : <dynamic>[];
+    final installmentRes = fetched[2];
 
     final rows = all is List
         ? all.whereType<Map>().toList()
         : <Map>[];
+
+    // চলমান বিনিয়োগ (হোমের মতো — সম্পন্ন/বাতিল বাদ)
+    double liveInvestment = 0;
+    for (final inv in investmentsRaw) {
+      if (inv is! Map) continue;
+      final status = _valueOf(inv, 'Status', 'status').trim().toLowerCase();
+      final isActive = status == 'সক্রিয়' ||
+          status == 'সক্রিয়' ||
+          status == 'চলমান' ||
+          status.isEmpty;
+      if (!isActive) continue;
+      liveInvestment += _amountOf(
+        inv['InvestAmount'] ?? inv['investAmount'],
+      );
+    }
+    // more_screen-এ আগে লোড থাকা মান fallback
+    if (liveInvestment <= 0 && totalInvestment > 0) {
+      liveInvestment = totalInvestment;
+    }
+
+    // কিস্তি/মুরাবাহা আদায় (চলমান চুক্তি)
+    double installmentCollected = 0;
+    if (installmentRes is Map) {
+      final contracts = installmentRes['contracts'] is List
+          ? installmentRes['contracts'] as List
+          : const <dynamic>[];
+      final payments = installmentRes['payments'] is List
+          ? installmentRes['payments'] as List
+          : const <dynamic>[];
+
+      final activeIds = <String>{};
+      for (final c in contracts) {
+        if (c is! Map) continue;
+        final status = _valueOf(c, 'Status', 'status').trim().toLowerCase();
+        final cancelled = status == 'বাতিল' ||
+            status == 'cancelled' ||
+            status == 'সম্পন্ন' ||
+            status == 'completed';
+        if (cancelled) continue;
+        final id = (c['ContractID'] ?? c['contractId'] ?? c['id'] ?? '')
+            .toString();
+        if (id.isNotEmpty) activeIds.add(id);
+        installmentCollected += _amountOf(
+          c['downPayment'] ?? c['DownPayment'],
+        );
+      }
+      for (final p in payments) {
+        if (p is! Map) continue;
+        final cid =
+            (p['ContractID'] ?? p['contractId'] ?? '').toString();
+        if (cid.isEmpty || !activeIds.contains(cid)) continue;
+        installmentCollected += _amountOf(p['Amount'] ?? p['amount']);
+      }
+    }
 
     if (!mounted) return;
 
@@ -862,6 +925,8 @@ class _MoreScreenState extends State<MoreScreen> {
                       selected: selected,
                       organization: organization,
                       period: period,
+                      investmentTotal: liveInvestment,
+                      collectionTotal: installmentCollected,
                     );
 
                     try {
@@ -923,6 +988,8 @@ class _MoreScreenState extends State<MoreScreen> {
                       title,
                       organization: organization,
                       period: period,
+                      investmentTotal: liveInvestment,
+                      collectionTotal: installmentCollected,
                     );
                   },
                   icon: const Icon(Icons.image_outlined),
@@ -965,12 +1032,14 @@ class _MoreScreenState extends State<MoreScreen> {
     required List<Map> selected,
     required bool organization,
     required String period,
+    double investmentTotal = 0,
+    double collectionTotal = 0,
   }) {
     double joma = 0;
     double khoroch = 0;
     double ay = 0;
-    double biniyog = 0;
-    double aday = 0;
+    double biniyogTx = 0;
+    double adayTx = 0;
     double bilombo = 0;
 
     String money(double v) => v.toStringAsFixed(0);
@@ -1000,30 +1069,32 @@ class _MoreScreenState extends State<MoreScreen> {
       } else if (type == 'খরচ' || type == 'ব্যয়' || type == 'উত্তোলন') {
         khoroch += amount;
       } else if (type == 'আয়' || type == 'আয়') {
+        // হোম: অন্যান্য আদায় হিসেবেও গণ্য
         ay += amount;
-      } else if (type.contains('বিনিয়োগ') || type.toLowerCase().contains('invest')) {
-        biniyog += amount;
+        adayTx += amount;
+      } else if (type.contains('বিনিয়োগ') ||
+          type.contains('বিনিয়োগ') ||
+          type.toLowerCase().contains('invest')) {
+        biniyogTx += amount;
       } else if (type.contains('আদায়') ||
           type.contains('আদায়') ||
           note.contains('আদায়') ||
           note.contains('আদায়')) {
-        aday += amount;
-      } else if (type == 'জমা' || type.isEmpty) {
-        joma += amount;
+        adayTx += amount;
       }
     }
 
-    // more_screen-এ লোড হওয়া সদস্যের নিজস্ব ইনভেস্টমেন্ট থাকলে যোগ
-    if (!organization && biniyog <= 0 && totalInvestment > 0) {
-      biniyog = totalInvestment;
-    }
-    if (!organization && ay <= 0 && (myIncome + myProfitShare) > 0) {
-      ay = myIncome + myProfitShare;
-    }
+    // API থেকে পাওয়া চলমান বিনিয়োগ — লেনদেনে না থাকলেও দেখাবে
+    final biniyog =
+        investmentTotal > 0 ? investmentTotal : biniyogTx;
 
-    final savings = joma; // সঞ্চয় ≈ জমা
-    // অবশিষ্ট ≈ সঞ্চয় - বিনিয়োগ + আদায় + আয় - খরচ
-    final remaining = savings - biniyog + aday + ay - khoroch;
+    // কিস্তি আদায় + লেজার আদায়/আয়
+    final aday = collectionTotal + adayTx;
+
+    final savings = joma;
+    // হোম পেজ ফর্মুলা:
+    // cashInHand = মোট সঞ্চয় - চলমান বিনিয়োগ + মোট আদায় - মোট খরচ
+    final cashInHand = savings - biniyog + aday - khoroch;
 
     final table = <List<String>>[
       if (organization) ...[
@@ -1043,7 +1114,9 @@ class _MoreScreenState extends State<MoreScreen> {
       ['মোট আয়', money(ay)],
       ['মোট বিনিয়োগ', money(biniyog)],
       ['মোট আদায়', money(aday)],
-      ['মোট অবশিষ্ট', money(remaining)],
+      // হোম কার্ডের cashInHand সরাসরি
+      ['মোট অবশিষ্ট', money(cashInHand)],
+      ['অবশিষ্ট', money(cashInHand)],
       if (bilombo > 0) ['বিলম্ব ফী', money(bilombo)],
     ];
 
@@ -1092,12 +1165,16 @@ class _MoreScreenState extends State<MoreScreen> {
     String title, {
     required bool organization,
     required String period,
+    double investmentTotal = 0,
+    double collectionTotal = 0,
   }) async {
     try {
       final table = _buildStatementTable(
         selected: rows,
         organization: organization,
         period: period,
+        investmentTotal: investmentTotal,
+        collectionTotal: collectionTotal,
       );
 
       final pdfBytes = await PdfDocumentService.buildBytes(
