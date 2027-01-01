@@ -856,22 +856,13 @@ class _MoreScreenState extends State<MoreScreen> {
                 ElevatedButton.icon(
                   onPressed: () async {
                     final selected = _filterStatementRows(rows, period);
-                    final table = <List<String>>[
-                      ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
-                    ];
-                    final limited = selected.length > 300
-                        ? selected.sublist(0, 300)
-                        : selected;
-                    for (final tx in limited) {
-                      table.add([
-                        '${tx['Date'] ?? tx['date'] ?? ''}\n'
-                            '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
-                        '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
-                            '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
-                      ]);
-                    }
                     final title =
                         '${organization ? 'সংগঠনের' : name} স্টেটমেন্ট - $period';
+                    final table = _buildStatementTable(
+                      selected: selected,
+                      organization: organization,
+                      period: period,
+                    );
 
                     try {
                       final bytes = await PdfDocumentService.buildBytes(
@@ -897,6 +888,7 @@ class _MoreScreenState extends State<MoreScreen> {
                           type: 'statement',
                           title: title,
                           rows: table,
+                          premiumStatement: true,
                         );
                         if (dialogContext.mounted) {
                           Navigator.pop(dialogContext);
@@ -926,7 +918,12 @@ class _MoreScreenState extends State<MoreScreen> {
                     if (dialogContext.mounted) {
                       Navigator.pop(dialogContext);
                     }
-                    await _shareStatementPng(selected, title);
+                    await _shareStatementPng(
+                      selected,
+                      title,
+                      organization: organization,
+                      period: period,
+                    );
                   },
                   icon: const Icon(Icons.image_outlined),
                   label: const Text('PNG সেভ / শেয়ার'),
@@ -962,20 +959,146 @@ class _MoreScreenState extends State<MoreScreen> {
     }).toList();
   }
 
-  Future<void> _shareStatementPng(List<Map> rows, String title) async {
-    try {
-      final table = <List<String>>[
-        ['লেনদেনের তারিখ / সদস্য', 'বিবরণ / পরিমাণ'],
-      ];
-      final limited = rows.length > 200 ? rows.sublist(0, 200) : rows;
-      for (final tx in limited) {
-        table.add([
-          '${tx['Date'] ?? tx['date'] ?? ''}\n'
-              '${tx['MemberName'] ?? tx['memberName'] ?? ''}',
-          '${tx['Type'] ?? tx['type'] ?? tx['Note'] ?? tx['note'] ?? ''}\n'
-              '৳ ${tx['Amount'] ?? tx['amount'] ?? 0}',
-        ]);
+  /// অ্যাপের রিয়েল লেনদেন থেকে মেটা টোটাল + লেজার সারি তৈরি।
+  /// PDF সার্ভিস এই মেটা কীগুলো থেকে সারাংশ দেখায়।
+  List<List<String>> _buildStatementTable({
+    required List<Map> selected,
+    required bool organization,
+    required String period,
+  }) {
+    double joma = 0;
+    double khoroch = 0;
+    double ay = 0;
+    double biniyog = 0;
+    double aday = 0;
+    double bilombo = 0;
+
+    String money(double v) => v.toStringAsFixed(0);
+
+    bool isPaid(Map tx) {
+      final status = (tx['Status'] ?? tx['status'] ?? 'Paid')
+          .toString()
+          .trim()
+          .toLowerCase();
+      return status.isEmpty ||
+          status == 'paid' ||
+          status == 'পরিশোধিত' ||
+          status == 'সম্পন্ন';
+    }
+
+    for (final tx in selected) {
+      if (!isPaid(tx)) continue;
+      final amount = _amountOf(tx['Amount'] ?? tx['amount']);
+      final type = _valueOf(tx, 'Type', 'type').trim();
+      final note = _valueOf(tx, 'Note', 'note');
+
+      if (type == 'জমা') {
+        joma += amount;
+      } else if (type == 'বিলম্ব ফী' || type == 'বিলম্ব ফি') {
+        bilombo += amount;
+        joma += amount;
+      } else if (type == 'খরচ' || type == 'ব্যয়' || type == 'উত্তোলন') {
+        khoroch += amount;
+      } else if (type == 'আয়' || type == 'আয়') {
+        ay += amount;
+      } else if (type.contains('বিনিয়োগ') || type.toLowerCase().contains('invest')) {
+        biniyog += amount;
+      } else if (type.contains('আদায়') ||
+          type.contains('আদায়') ||
+          note.contains('আদায়') ||
+          note.contains('আদায়')) {
+        aday += amount;
+      } else if (type == 'জমা' || type.isEmpty) {
+        joma += amount;
       }
+    }
+
+    // more_screen-এ লোড হওয়া সদস্যের নিজস্ব ইনভেস্টমেন্ট থাকলে যোগ
+    if (!organization && biniyog <= 0 && totalInvestment > 0) {
+      biniyog = totalInvestment;
+    }
+    if (!organization && ay <= 0 && (myIncome + myProfitShare) > 0) {
+      ay = myIncome + myProfitShare;
+    }
+
+    final savings = joma; // সঞ্চয় ≈ জমা
+    // অবশিষ্ট ≈ সঞ্চয় - বিনিয়োগ + আদায় + আয় - খরচ
+    final remaining = savings - biniyog + aday + ay - khoroch;
+
+    final table = <List<String>>[
+      if (organization) ...[
+        ['সংগঠনের নাম', name.isNotEmpty ? name : 'বিনিয়োগ উদ্যোক্তা'],
+        ['সদস্য সংখ্যা', totalMembers > 0 ? '$totalMembers' : '—'],
+      ] else ...[
+        ['সদস্যের নাম', name],
+        ['মোবাইল', phone],
+        ['সদস্য আইডি', phone.isNotEmpty ? phone : name],
+      ],
+      ['হিসাবের ধরন', organization ? 'সংগঠন হিসাব' : 'সদস্য হিসাব'],
+      ['সময়কাল', period],
+      ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
+      ['মোট জমা', money(joma)],
+      ['মোট সঞ্চয়', money(savings)],
+      ['মোট খরচ', money(khoroch)],
+      ['মোট আয়', money(ay)],
+      ['মোট বিনিয়োগ', money(biniyog)],
+      ['মোট আদায়', money(aday)],
+      ['মোট অবশিষ্ট', money(remaining)],
+      if (bilombo > 0) ['বিলম্ব ফী', money(bilombo)],
+    ];
+
+    final limited = selected.length > 400 ? selected.sublist(0, 400) : selected;
+    for (final tx in limited) {
+      if (!isPaid(tx)) continue;
+      final date = (tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '')
+          .toString();
+      final type = _valueOf(tx, 'Type', 'type');
+      final note = _valueOf(tx, 'Note', 'note');
+      final member = _valueOf(tx, 'MemberName', 'memberName');
+      final amount = _amountOf(tx['Amount'] ?? tx['amount']);
+      final amountStr = amount > 0 ? money(amount) : '0';
+
+      final isOut = type == 'খরচ' || type == 'ব্যয়' || type == 'উত্তোলন';
+      final isIncome = type == 'আয়' || type == 'আয়';
+      final isInvest =
+          type.contains('বিনিয়োগ') || type.toLowerCase().contains('invest');
+      final isAday = type.contains('আদায়') ||
+          type.contains('আদায়') ||
+          note.contains('আদায়');
+
+      final desc = [
+        if (type.isNotEmpty) type,
+        if (note.isNotEmpty) note,
+        if (organization && member.isNotEmpty) member,
+      ].join(' • ');
+
+      // date, desc, খরচ, জমা, ব্যালেন্স, আয়, বিনিয়োগ
+      table.add([
+        date,
+        desc.isEmpty ? type : desc,
+        isOut ? amountStr : '-',
+        (!isOut && !isIncome && !isInvest && !isAday) ? amountStr : '-',
+        '',
+        (isIncome || isAday) ? amountStr : '-',
+        isInvest ? amountStr : '-',
+      ]);
+    }
+
+    return table;
+  }
+
+  Future<void> _shareStatementPng(
+    List<Map> rows,
+    String title, {
+    required bool organization,
+    required String period,
+  }) async {
+    try {
+      final table = _buildStatementTable(
+        selected: rows,
+        organization: organization,
+        period: period,
+      );
 
       final pdfBytes = await PdfDocumentService.buildBytes(
         title: title,
