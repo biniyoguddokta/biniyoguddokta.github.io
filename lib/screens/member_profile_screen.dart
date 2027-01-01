@@ -1208,17 +1208,66 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
         ]);
       }
 
-      final remaining = totalJoma - totalBiniyog + totalAday + totalAy - (totalOut - totalBiniyog);
+      // প্রজেক্ট বিনিয়োগ API (হোমের চলমান বিনিয়োগ)
+      if (society && societyInvestment > 0) {
+        totalBiniyog = societyInvestment;
+      }
+
+      // কিস্তি/মুরাবাহা আদায়
+      double installmentCollected = 0;
+      try {
+        final inst = await ApiService.getInstallmentData();
+        if (inst is Map) {
+          final contracts = inst['contracts'] is List
+              ? inst['contracts'] as List
+              : const <dynamic>[];
+          final payments = inst['payments'] is List
+              ? inst['payments'] as List
+              : const <dynamic>[];
+          final activeIds = <String>{};
+          for (final c in contracts) {
+            if (c is! Map) continue;
+            final st =
+                '${c['Status'] ?? c['status'] ?? ''}'.trim().toLowerCase();
+            if (st == 'বাতিল' ||
+                st == 'cancelled' ||
+                st == 'সম্পন্ন' ||
+                st == 'completed') {
+              continue;
+            }
+            final id =
+                '${c['ContractID'] ?? c['contractId'] ?? c['id'] ?? ''}';
+            if (id.isNotEmpty) activeIds.add(id);
+            installmentCollected +=
+                _amount(c['downPayment'] ?? c['DownPayment']);
+          }
+          for (final p in payments) {
+            if (p is! Map) continue;
+            final cid = '${p['ContractID'] ?? p['contractId'] ?? ''}';
+            if (cid.isEmpty || !activeIds.contains(cid)) continue;
+            installmentCollected += _amount(p['Amount'] ?? p['amount']);
+          }
+        }
+      } catch (_) {}
+
+      final savings = totalJoma > 0 ? totalJoma : totalIn;
+      final adayTotal = totalAday + totalAy + installmentCollected;
+      final khorochOnly = totalOut; // ledger debit = খরচ (invest আলাদা)
+      // হোম: cashInHand = সঞ্চয় - বিনিয়োগ + আদায় - খরচ
+      final cashInHand =
+          savings - totalBiniyog + adayTotal - khorochOnly;
+
       final metaCommon = <List<String>>[
         ['সময়কাল', periodLabel],
         ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
-        ['মোট জমা', money(totalJoma > 0 ? totalJoma : totalIn)],
-        ['মোট সঞ্চয়', money(totalJoma > 0 ? totalJoma : totalIn)],
-        ['মোট খরচ', money(totalOut - totalBiniyog)],
+        ['মোট জমা', money(savings)],
+        ['মোট সঞ্চয়', money(savings)],
+        ['মোট খরচ', money(khorochOnly)],
         ['মোট আয়', money(totalAy)],
         ['মোট বিনিয়োগ', money(totalBiniyog)],
-        ['মোট আদায়', money(totalAday)],
-        ['মোট অবশিষ্ট', money(remaining)],
+        ['মোট আদায়', money(adayTotal)],
+        ['মোট অবশিষ্ট', money(cashInHand)],
+        ['অবশিষ্ট', money(cashInHand)],
       ];
 
       if (society) {
