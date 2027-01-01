@@ -1084,6 +1084,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
       double totalIn = 0;
       double totalOut = 0;
+      double totalAy = 0;
+      double totalBiniyog = 0;
+      double totalAday = 0;
+      double totalJoma = 0;
       double running = 0;
 
       bool isCredit(String type) {
@@ -1105,10 +1109,31 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             t == 'ব্যয়' ||
             t == 'উত্তোলন' ||
             t == 'লাভ উত্তোলন' ||
-            t == 'বিনিয়োগ' ||
-            t == 'বিনিয়োগ' ||
             t.toLowerCase().contains('expense') ||
             t.toLowerCase().contains('withdraw');
+      }
+
+      bool isInvestType(String type) {
+        final t = type.trim();
+        return t == 'বিনিয়োগ' ||
+            t == 'বিনিয়োগ' ||
+            t.toLowerCase().contains('invest');
+      }
+
+      bool isIncomeType(String type) {
+        final t = type.trim();
+        return t == 'আয়' ||
+            t == 'আয়' ||
+            t == 'লাভ' ||
+            t == 'মুনাফা' ||
+            t.toLowerCase().contains('income');
+      }
+
+      bool isAdayType(String type, String note) {
+        return type.contains('আদায়') ||
+            type.contains('আদায়') ||
+            note.contains('আদায়') ||
+            note.contains('আদায়');
       }
 
       final ledger = <List<String>>[];
@@ -1133,18 +1158,37 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
 
         String debit = '-';
         String credit = '-';
-        if (isDebit(type)) {
+        String ayCol = '-';
+        String invCol = '-';
+        if (isInvestType(type)) {
+          invCol = money(amount);
+          totalBiniyog += amount;
+          totalOut += amount;
+          running -= amount;
+        } else if (isAdayType(type, noteTxt)) {
+          ayCol = money(amount);
+          totalAday += amount;
+          totalIn += amount;
+          running += amount;
+        } else if (isIncomeType(type)) {
+          ayCol = money(amount);
+          totalAy += amount;
+          totalIn += amount;
+          running += amount;
+        } else if (isDebit(type)) {
           debit = money(amount);
           totalOut += amount;
           running -= amount;
         } else if (isCredit(type)) {
           credit = money(amount);
           totalIn += amount;
+          totalJoma += amount;
           running += amount;
         } else {
           // unknown → credit by default
           credit = money(amount);
           totalIn += amount;
+          totalJoma += amount;
           running += amount;
         }
 
@@ -1152,26 +1196,38 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             ? ' • ${tx['MemberName'] ?? tx['memberName'] ?? ''}'
             : '';
 
+        // date, desc, খরচ, জমা, ব্যালেন্স, আয়, বিনিয়োগ
         ledger.add([
           dateStr,
           '$desc$memberCol',
           debit,
           credit,
           money(running),
+          ayCol,
+          invCol,
         ]);
       }
 
+      final remaining = totalJoma - totalBiniyog + totalAday + totalAy - (totalOut - totalBiniyog);
+      final metaCommon = <List<String>>[
+        ['সময়কাল', periodLabel],
+        ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
+        ['মোট জমা', money(totalJoma > 0 ? totalJoma : totalIn)],
+        ['মোট সঞ্চয়', money(totalJoma > 0 ? totalJoma : totalIn)],
+        ['মোট খরচ', money(totalOut - totalBiniyog)],
+        ['মোট আয়', money(totalAy)],
+        ['মোট বিনিয়োগ', money(totalBiniyog)],
+        ['মোট আদায়', money(totalAday)],
+        ['মোট অবশিষ্ট', money(remaining)],
+      ];
+
       if (society) {
         rows.addAll([
-          ['সদস্যের নাম', 'সম্পূর্ণ সংগঠন'],
-          ['সদস্য নম্বর', '${allMembers.length} জন'],
+          ['সংগঠনের নাম', 'সম্পূর্ণ সংগঠন'],
+          ['সদস্য সংখ্যা', '${allMembers.length}'],
           ['মোবাইল', '—'],
           ['হিসাবের ধরন', 'সংগঠন হিসাব'],
-          ['সময়কাল', periodLabel],
-          ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
-          ['মোট জমা', '৳ ${money(totalIn)}'],
-          ['মোট খরচ', '৳ ${money(totalOut)}'],
-          ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
+          ...metaCommon,
         ]);
       } else {
         rows.addAll([
@@ -1179,11 +1235,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ['সদস্য নম্বর', '${widget.member['MemberID'] ?? widget.member['memberId'] ?? '—'}'],
           ['মোবাইল', memberPhone],
           ['হিসাবের ধরন', 'সদস্য হিসাব'],
-          ['সময়কাল', periodLabel],
-          ['প্রতিবেদন তারিখ', DateTime.now().toIso8601String().split('T').first],
-          ['মোট জমা', '৳ ${money(totalIn)}'],
-          ['মোট খরচ', '৳ ${money(totalOut)}'],
-          ['বর্তমান ব্যালেন্স', '৳ ${money(running)}'],
+          ...metaCommon,
         ]);
       }
       rows.addAll(ledger);
