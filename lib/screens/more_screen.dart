@@ -925,8 +925,10 @@ class _MoreScreenState extends State<MoreScreen> {
                       selected: selected,
                       organization: organization,
                       period: period,
-                      investmentTotal: liveInvestment,
-                      collectionTotal: installmentCollected,
+                      investments:
+                          investmentsRaw.whereType<Map>().toList(),
+                      installmentData:
+                          installmentRes is Map ? installmentRes : null,
                     );
 
                     try {
@@ -988,8 +990,10 @@ class _MoreScreenState extends State<MoreScreen> {
                       title,
                       organization: organization,
                       period: period,
-                      investmentTotal: liveInvestment,
-                      collectionTotal: installmentCollected,
+                      investments:
+                          investmentsRaw.whereType<Map>().toList(),
+                      installmentData:
+                          installmentRes is Map ? installmentRes : null,
                     );
                   },
                   icon: const Icon(Icons.image_outlined),
@@ -1026,20 +1030,39 @@ class _MoreScreenState extends State<MoreScreen> {
     }).toList();
   }
 
-  /// অ্যাপের রিয়েল লেনদেন থেকে মেটা টোটাল + লেজার সারি তৈরি।
-  /// PDF সার্ভিস এই মেটা কীগুলো থেকে সারাংশ দেখায়।
+  /// YYYY-MM কী বের করা — ভুল তারিখ/খালি বাদ
+  String? _txMonthKey(dynamic raw) {
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty) return null;
+    final parsed = DateTime.tryParse(s);
+    if (parsed != null) {
+      return '${parsed.year}-${parsed.month.toString().padLeft(2, '0')}';
+    }
+    // 2026-05-01 or 01/05/2026 style partial
+    final iso = RegExp(r'(\d{4})[-/](\d{1,2})').firstMatch(s);
+    if (iso != null) {
+      return '${iso.group(1)}-${iso.group(2)!.padLeft(2, '0')}';
+    }
+    return null;
+  }
+
+  bool _inPeriod(String? monthKey, String period) {
+    if (period == 'সকল মাস') return true;
+    return monthKey != null && monthKey == period;
+  }
+
+  /// অ্যাপের রিয়েল লেনদেন + বিনিয়োগ API থেকে মেটা/লেজার।
+  /// সিঙ্গেল মাস = শুধু সেই মাসের টোটাল ও বিস্তারিত।
   List<List<String>> _buildStatementTable({
     required List<Map> selected,
     required bool organization,
     required String period,
-    double investmentTotal = 0,
-    double collectionTotal = 0,
+    List<Map> investments = const [],
+    Map? installmentData,
   }) {
     double joma = 0;
     double khoroch = 0;
     double ay = 0;
-    double biniyogTx = 0;
-    double adayTx = 0;
     double bilombo = 0;
 
     String money(double v) => v.toStringAsFixed(0);
@@ -1049,17 +1072,25 @@ class _MoreScreenState extends State<MoreScreen> {
           .toString()
           .trim()
           .toLowerCase();
+      // unpaid / pending / বকেয়া বাদ — ভুয়া জমা আসবে না
+      if (status.contains('unpaid') ||
+          status.contains('pending') ||
+          status.contains('বকেয়া') ||
+          status.contains('বকেয়া')) {
+        return false;
+      }
       return status.isEmpty ||
           status == 'paid' ||
           status == 'পরিশোধিত' ||
           status == 'সম্পন্ন';
     }
 
+    // ---- লেনদেন টোটাল (শুধু পরিশোধিত + সঠিক টাইপ) ----
     for (final tx in selected) {
       if (!isPaid(tx)) continue;
       final amount = _amountOf(tx['Amount'] ?? tx['amount']);
+      if (amount <= 0) continue;
       final type = _valueOf(tx, 'Type', 'type').trim();
-      final note = _valueOf(tx, 'Note', 'note');
 
       if (type == 'জমা') {
         joma += amount;
@@ -1069,31 +1100,97 @@ class _MoreScreenState extends State<MoreScreen> {
       } else if (type == 'খরচ' || type == 'ব্যয়' || type == 'উত্তোলন') {
         khoroch += amount;
       } else if (type == 'আয়' || type == 'আয়') {
-        // হোম: অন্যান্য আদায় হিসেবেও গণ্য
         ay += amount;
-        adayTx += amount;
-      } else if (type.contains('বিনিয়োগ') ||
-          type.contains('বিনিয়োগ') ||
-          type.toLowerCase().contains('invest')) {
-        biniyogTx += amount;
-      } else if (type.contains('আদায়') ||
-          type.contains('আদায়') ||
-          note.contains('আদায়') ||
-          note.contains('আদায়')) {
-        adayTx += amount;
+      }
+      // অন্য টাইপ জমায় যোগ হবে না
+    }
+
+    // ---- বিনিয়োগ: পিরিয়ড অনুযায়ী ফিল্টার + বিস্তারিত সারি ----
+    double biniyog = 0;
+    final investRows = <List<String>>[];
+    for (final inv in investments) {
+      final status = _valueOf(inv, 'Status', 'status').trim().toLowerCase();
+      final isActive = status == 'সক্রিয়' ||
+          status == 'সক্রিয়' ||
+          status == 'চলমান' ||
+          status.isEmpty;
+      // সব মাস: শুধু চলমান; সিঙ্গেল মাস: সেই মাসের এন্ট্রি (স্ট্যাটাস নমনীয়)
+      final dateRaw =
+          inv['Date'] ?? inv['date'] ?? inv['StartDate'] ?? inv['startDate'];
+      final mk = _txMonthKey(dateRaw);
+      final inPeriod = _inPeriod(mk, period);
+
+      if (period == 'সকল মাস') {
+        if (!isActive) continue;
+      } else {
+        if (!inPeriod) continue;
+      }
+
+      final amount = _amountOf(inv['InvestAmount'] ?? inv['investAmount']);
+      if (amount <= 0) continue;
+      biniyog += amount;
+
+      final project = _valueOf(inv, 'ProjectName', 'projectName');
+      final sector = _valueOf(inv, 'Sector', 'sector');
+      final desc = [
+        'বিনিয়োগ',
+        if (project.isNotEmpty) project,
+        if (sector.isNotEmpty) sector,
+      ].join(' • ');
+      final dateStr = (dateRaw ?? '').toString();
+      investRows.add([
+        dateStr,
+        desc,
+        '-',
+        '-',
+        '',
+        '-',
+        money(amount),
+      ]);
+    }
+
+    // ---- কিস্তি আদায়: পিরিয়ড অনুযায়ী ----
+    double aday = ay; // আয়কে আদায়ের অংশ ধরা হয়
+    if (installmentData != null) {
+      final contracts = installmentData['contracts'] is List
+          ? installmentData['contracts'] as List
+          : const <dynamic>[];
+      final payments = installmentData['payments'] is List
+          ? installmentData['payments'] as List
+          : const <dynamic>[];
+
+      final activeIds = <String>{};
+      for (final c in contracts) {
+        if (c is! Map) continue;
+        final status = _valueOf(c, 'Status', 'status').trim().toLowerCase();
+        final cancelled = status == 'বাতিল' ||
+            status == 'cancelled' ||
+            status == 'সম্পন্ন' ||
+            status == 'completed';
+        if (cancelled) continue;
+        final id =
+            (c['ContractID'] ?? c['contractId'] ?? c['id'] ?? '').toString();
+        if (id.isNotEmpty) activeIds.add(id);
+
+        final downDate = c['StartDate'] ?? c['startDate'] ?? c['Date'] ?? c['date'];
+        if (_inPeriod(_txMonthKey(downDate), period)) {
+          final down = _amountOf(c['downPayment'] ?? c['DownPayment']);
+          if (down > 0) aday += down;
+        }
+      }
+      for (final p in payments) {
+        if (p is! Map) continue;
+        final cid = (p['ContractID'] ?? p['contractId'] ?? '').toString();
+        if (cid.isEmpty || !activeIds.contains(cid)) continue;
+        final pDate = p['Date'] ?? p['date'] ?? p['Timestamp'] ?? p['timestamp'];
+        if (!_inPeriod(_txMonthKey(pDate), period)) continue;
+        final amt = _amountOf(p['Amount'] ?? p['amount']);
+        if (amt > 0) aday += amt;
       }
     }
 
-    // API থেকে পাওয়া চলমান বিনিয়োগ — লেনদেনে না থাকলেও দেখাবে
-    final biniyog =
-        investmentTotal > 0 ? investmentTotal : biniyogTx;
-
-    // কিস্তি আদায় + লেজার আদায়/আয়
-    final aday = collectionTotal + adayTx;
-
     final savings = joma;
-    // হোম পেজ ফর্মুলা:
-    // cashInHand = মোট সঞ্চয় - চলমান বিনিয়োগ + মোট আদায় - মোট খরচ
+    // হোম: cashInHand = সঞ্চয় - বিনিয়োগ + আদায় - খরচ
     final cashInHand = savings - biniyog + aday - khoroch;
 
     final table = <List<String>>[
@@ -1114,30 +1211,45 @@ class _MoreScreenState extends State<MoreScreen> {
       ['মোট আয়', money(ay)],
       ['মোট বিনিয়োগ', money(biniyog)],
       ['মোট আদায়', money(aday)],
-      // হোম কার্ডের cashInHand সরাসরি
       ['মোট অবশিষ্ট', money(cashInHand)],
       ['অবশিষ্ট', money(cashInHand)],
       if (bilombo > 0) ['বিলম্ব ফী', money(bilombo)],
     ];
 
+    // ---- লেজার: শুধু সঠিক কলামে ----
     final limited = selected.length > 400 ? selected.sublist(0, 400) : selected;
     for (final tx in limited) {
       if (!isPaid(tx)) continue;
-      final date = (tx['Date'] ?? tx['date'] ?? tx['Timestamp'] ?? tx['timestamp'] ?? '')
-          .toString();
-      final type = _valueOf(tx, 'Type', 'type');
+      final amount = _amountOf(tx['Amount'] ?? tx['amount']);
+      if (amount <= 0) continue;
+
+      final date = (tx['Date'] ??
+              tx['date'] ??
+              tx['Timestamp'] ??
+              tx['timestamp'] ??
+              '')
+          .toString()
+          .trim();
+      // খালি তারিখের সারি মাস-গ্রুপে ভুয়া মাস তৈরি করে — বাদ
+      if (date.isEmpty) continue;
+
+      final type = _valueOf(tx, 'Type', 'type').trim();
       final note = _valueOf(tx, 'Note', 'note');
       final member = _valueOf(tx, 'MemberName', 'memberName');
-      final amount = _amountOf(tx['Amount'] ?? tx['amount']);
-      final amountStr = amount > 0 ? money(amount) : '0';
+      final amountStr = money(amount);
 
+      final isJoma = type == 'জমা' || type == 'বিলম্ব ফী' || type == 'বিলম্ব ফি';
       final isOut = type == 'খরচ' || type == 'ব্যয়' || type == 'উত্তোলন';
       final isIncome = type == 'আয়' || type == 'আয়';
-      final isInvest =
-          type.contains('বিনিয়োগ') || type.toLowerCase().contains('invest');
+      final isInvest = type.contains('বিনিয়োগ') ||
+          type.contains('বিনিয়োগ') ||
+          type.toLowerCase().contains('invest');
       final isAday = type.contains('আদায়') ||
           type.contains('আদায়') ||
           note.contains('আদায়');
+
+      // অজানা টাইপ — লেজারে আনব না (ভুয়া জমা বন্ধ)
+      if (!isJoma && !isOut && !isIncome && !isInvest && !isAday) continue;
 
       final desc = [
         if (type.isNotEmpty) type,
@@ -1145,17 +1257,19 @@ class _MoreScreenState extends State<MoreScreen> {
         if (organization && member.isNotEmpty) member,
       ].join(' • ');
 
-      // date, desc, খরচ, জমা, ব্যালেন্স, আয়, বিনিয়োগ
       table.add([
         date,
         desc.isEmpty ? type : desc,
         isOut ? amountStr : '-',
-        (!isOut && !isIncome && !isInvest && !isAday) ? amountStr : '-',
+        isJoma ? amountStr : '-',
         '',
         (isIncome || isAday) ? amountStr : '-',
         isInvest ? amountStr : '-',
       ]);
     }
+
+    // বিনিয়োগের নাম + এমাউন্ট সারি
+    table.addAll(investRows);
 
     return table;
   }
@@ -1165,16 +1279,16 @@ class _MoreScreenState extends State<MoreScreen> {
     String title, {
     required bool organization,
     required String period,
-    double investmentTotal = 0,
-    double collectionTotal = 0,
+    List<Map> investments = const [],
+    Map? installmentData,
   }) async {
     try {
       final table = _buildStatementTable(
         selected: rows,
         organization: organization,
         period: period,
-        investmentTotal: investmentTotal,
-        collectionTotal: collectionTotal,
+        investments: investments,
+        installmentData: installmentData,
       );
 
       final pdfBytes = await PdfDocumentService.buildBytes(
