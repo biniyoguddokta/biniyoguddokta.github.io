@@ -203,15 +203,20 @@ class PdfDocumentService {
           'হিসাবের ধরন',
           'প্রতিবেদন তারিখ',
           'মোট জমা',
+          'মোট সঞ্চয়',
+          'সঞ্চয়',
           'মোট খরচ',
           'মোট উত্তোলন',
           'মোট ব্যয়',
           'মোট আয়',
           'মোট বিনিয়োগ',
           'বিনিয়োগ',
+          'মোট আদায়',
+          'আদায়',
           'বর্তমান ব্যালেন্স',
           'মোট অবশিষ্ট',
           'অবশিষ্ট',
+          'অবশিষ্ট টাকা',
           'বকেয়া',
           'লেনদেনের সংখ্যা',
           'সদস্য সংখ্যা',
@@ -220,8 +225,13 @@ class PdfDocumentService {
           'প্রতিবেদনের সময়কাল',
           'সংগঠনের নাম',
         };
-        if (metaKeys.contains(key) || key.endsWith(':')) {
-          meta[key.replaceAll(':', '').trim()] = val;
+        // যেকোনো "মোট ..." বা মেটা-কী বা : দিয়ে শেষ হওয়া কী → মেটা
+        final cleanKey = key.replaceAll(':', '').trim();
+        if (metaKeys.contains(key) ||
+            metaKeys.contains(cleanKey) ||
+            key.endsWith(':') ||
+            cleanKey.startsWith('মোট ')) {
+          meta[cleanKey] = val;
         } else {
           // Legacy 2-col → approximate ledger
           final left = key;
@@ -282,7 +292,11 @@ class PdfDocumentService {
     final isMember = !title.contains('সংগঠন') &&
         !accountType.contains('সংগঠন');
 
+    // অ্যাপের রিয়েল টোটাল — যে কী পাঠানো হয় সেটাই দেখায়
     final totalDeposit = m('মোট জমা');
+    final totalSavings = meta.containsKey('মোট সঞ্চয়')
+        ? m('মোট সঞ্চয়')
+        : (meta.containsKey('সঞ্চয়') ? m('সঞ্চয়') : totalDeposit);
     final totalWithdraw = meta.containsKey('মোট খরচ')
         ? m('মোট খরচ')
         : (meta.containsKey('মোট উত্তোলন')
@@ -292,14 +306,19 @@ class PdfDocumentService {
     final totalInvest = meta.containsKey('মোট বিনিয়োগ')
         ? m('মোট বিনিয়োগ')
         : m('বিনিয়োগ');
+    final totalCollection = meta.containsKey('মোট আদায়')
+        ? m('মোট আদায়')
+        : m('আদায়');
     // হোম পেজ কার্ডের মোট অবশিষ্ট
     final totalRemaining = meta.containsKey('মোট অবশিষ্ট')
         ? m('মোট অবশিষ্ট')
         : (meta.containsKey('অবশিষ্ট')
             ? m('অবশিষ্ট')
-            : (meta.containsKey('বর্তমান ব্যালেন্স')
-                ? m('বর্তমান ব্যালেন্স')
-                : m('নিট (জমা + আয় - ব্যয়)')));
+            : (meta.containsKey('অবশিষ্ট টাকা')
+                ? m('অবশিষ্ট টাকা')
+                : (meta.containsKey('বর্তমান ব্যালেন্স')
+                    ? m('বর্তমান ব্যালেন্স')
+                    : m('নিট (জমা + আয় - ব্যয়)'))));
     final overdueMeta = m('বকেয়া');
 
     final teal = PdfColor.fromInt(0xFF0B5F6B);
@@ -644,17 +663,22 @@ class PdfDocumentService {
       );
     }
 
-    // হিসাবের সারাংশ
+    // হিসাবের সারাংশ — অ্যাপের রিয়েল টোটাল
+    // সঞ্চয়, খরচ, আয়, বিনিয়োগ, আদায়, অবশিষ্ট
     final sumWidgets = <pw.Widget>[
-      await summaryLine('মোট জমা', totalDeposit),
+      await summaryLine('মোট সঞ্চয়', totalSavings),
       await summaryLine('মোট খরচ', totalWithdraw),
       await summaryLine('মোট আয়', totalIncome),
       await summaryLine('মোট বিনিয়োগ', totalInvest),
-    ];
-    // বর্তমান ব্যালেন্সের জায়গায় মোট অবশিষ্ট
-    sumWidgets.add(
+      await summaryLine('মোট আদায়', totalCollection),
       await summaryLine('মোট অবশিষ্ট', totalRemaining, bold: true),
-    );
+    ];
+    // জমা আলাদা থাকলে (সঞ্চয় থেকে ভিন্ন) দেখাও
+    if (totalDeposit != '—' &&
+        totalDeposit != totalSavings &&
+        totalDeposit.isNotEmpty) {
+      sumWidgets.insert(0, await summaryLine('মোট জমা', totalDeposit));
+    }
 
     // ===================== TABLE =====================
     final tableChildren = <pw.TableRow>[];
